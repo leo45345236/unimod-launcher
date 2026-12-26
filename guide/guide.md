@@ -8,6 +8,10 @@ Type what you want in your game, and an AI builds the mod for you. Unofficial ap
 2. Windows may show "Windows protected your PC", because the app is not signed with a paid certificate. Compare the file's SHA-256 with the one on the release page. If they match, click More info, then Run anyway. If they don't match, delete the file.
 3. Open Unimod Launcher from the Start menu. A short tutorial starts by itself. You can see it again from Settings.
 
+## Closing the app
+
+Closing the window doesn't quit the app. It stays next to the clock at the bottom right, maybe behind the small arrow, and running jobs go on. Click the icon to open it again, or right-click it and choose Quit. You can turn this off in Settings.
+
 ## Connect your AI
 
 ![The setup list in Settings](setup.png)

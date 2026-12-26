@@ -2,7 +2,7 @@ import ctypes, os, queue, sys, threading, webbrowser
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image
-import agent, core, icons, library, paths, switch, updates, version, views
+import agent, core, icons, library, paths, switch, tray, updates, version, views
 
 BG, CARD, LINE, MUTED, ACCENT = "#12121b", "#1b1b29", "#2a2a3f", "#a0a0b8", "#6a45f5"
 LINE_HOVER, ACCENT_HOVER, TINT = "#393955", "#5a35e0", "#9d8bff"
@@ -46,6 +46,7 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(200, self.tick)
         self.after(300, self.recover)
+        self.tray, self.hidden = None, []         # the icon next to the clock; the windows that come back with it
         self.update_found = None
         if paths.settings().get("check_updates", True):
             threading.Thread(target=self.look_for_update, daemon=True).start()
@@ -309,6 +310,11 @@ class App(ctk.CTk):
             pass
         if self.update_found:
             self.show_update()
+        while self.tray and not self.tray.news.empty():
+            if self.tray.news.get() == "open":
+                self.show()
+            elif self.quit_app():
+                return
         while not self.jobs.empty():
             key, problem = self.jobs.get()
             self.switching.pop(key, None)
@@ -348,13 +354,41 @@ class App(ctk.CTk):
             self.windows[key] = ChatWindow(self, key)
 
     def close(self):
+        """The X: go next to the clock and stay there, unless the user doesn't want that or there is no icon to come back with."""
+        if not (self.tray and self.tray.ok and paths.settings().get("background", True)):
+            return self.quit_app()
+        self.hidden = [x for x in self.winfo_children() if isinstance(x, ctk.CTkToplevel) and x.state() == "normal"]
+        for x in [*self.hidden, self]:
+            x.withdraw()
+        if not paths.settings().get("background_told"):
+            self.tray.say("Unimod Launcher is still running", "Click this icon to open it again. Right-click it and choose Quit to close it.")
+            self.safely(lambda: paths.save_settings(background_told=True))
+
+    def show(self):
+        for x in [self, *self.hidden]:
+            if x.winfo_exists():
+                x.deiconify()
+                x.lift()
+        self.hidden = []
+        self.focus_force()
+
+    def destroy(self):
+        if self.tray:
+            self.tray.remove()
+        super().destroy()
+
+    def quit_app(self):
+        """Really close. False if the user would rather let a job finish."""
+        if any(c.busy for c in self.chats.values()):
+            self.show()
         busy = [c for c in self.chats.values() if c.busy]
         if busy and not messagebox.askyesno("Still working", "Still working on: "
                                             + ", ".join(c.mod["title"] for c in busy) + ".\n\nStop it and close?"):
-            return
+            return False
         for c in busy:
             c.stop()
         self.destroy()
+        return True
 
     def card(self, m):
         card = ctk.CTkFrame(self.list, fg_color=CARD, corner_radius=14)
@@ -525,6 +559,11 @@ class App(ctk.CTk):
         if paths.settings().get("check_updates", True):
             look.select()
         look.pack(side="left", padx=16)
+        stay = ctk.CTkSwitch(more, text="Keep running next to the clock when closed", progress_color=ACCENT,
+                             command=lambda: self.safely(lambda: paths.save_settings(background=bool(stay.get()))))
+        if paths.settings().get("background", True):
+            stay.select()
+        stay.pack(side="left")
         ctk.CTkLabel(more, text=f"Version {version.VERSION}. Unofficial app, made with universal-modder.", text_color=MUTED).pack(side="right", padx=8)
 
     def pick_ai(self):
@@ -663,6 +702,8 @@ if __name__ == "__main__":
     test = sys.argv[2] if sys.argv[1:2] == ["--self-test"] else None
     if not test:
         running = ctypes.windll.kernel32.CreateMutexW(None, False, "UnimodLauncherRunning")     # the installer waits for it
+        if ctypes.windll.kernel32.GetLastError() == 183 and tray.show_running():       # already open: show that one instead
+            sys.exit()
     app = App()
     if getattr(sys, "frozen", False):    # programs started from here must not load our Python's files
         ctypes.windll.kernel32.SetDllDirectoryW(None)
@@ -678,4 +719,6 @@ if __name__ == "__main__":
                 f.write("ok" if len(app.help.topics) > 5 else "the guide is missing")
             app.destroy()
         app.after(1500, finish)
+    else:
+        app.tray = tray.Tray(paths.PROGRAM / "icon.ico", "Unimod Launcher")
     app.mainloop()

@@ -8,4 +8,5 @@ First public version.
 - Library with all mods, and mods by game.
 - Change, Fix and Undo for every mod.
 - Disable, enable and delete mods.
+- Keeps running next to the clock when you close the window. You can turn this off.
 - Setup list, tutorial, guide and update notices.

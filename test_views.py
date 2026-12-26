@@ -1,4 +1,4 @@
-import runpy, tempfile, time, tkinter, unittest
+import queue, runpy, tempfile, time, tkinter, unittest
 from pathlib import Path
 from unittest import mock
 import core, help_text, paths, setup_ai, updates, views
@@ -50,6 +50,29 @@ class T(unittest.TestCase):
         self.assertIn("Get version 9.0.0", [w.cget("text") for w in app.top.winfo_children()]); app.destroy()
         paths.save_settings(check_updates=False)
         with mock.patch.object(updates, "newer") as ask: self.app(); ask.assert_not_called()
+
+    def test_close_hides_it(self):
+        paths.save_settings(tutorial_done=True); app = self.app(); app.show_tutorial(); self.turn(app, .3)
+        app.tray = mock.Mock(ok=True, news=queue.Queue()); app.close(); self.turn(app, .3)
+        self.assertEqual((app.state(), app.tutorial.state()), ("withdrawn", "withdrawn")); app.tray.say.assert_called_once()
+        with mock.patch.object(type(app), "focus_force"): app.tray.news.put("open"); self.turn(app, .5)
+        self.assertEqual((app.state(), app.tutorial.state()), ("normal", "normal"))
+        app.close(); self.turn(app, .2); app.tray.say.assert_called_once()                 # said only once
+        app.tray.news.put("quit"); self.turn(app, .6); self.assertRaises(tkinter.TclError, app.state); app.tray.remove.assert_called()
+
+    def test_close_really_closes(self):
+        paths.save_settings(tutorial_done=True, background=False)
+        app = self.app(); app.tray = mock.Mock(ok=True, news=queue.Queue()); app.close(); self.assertRaises(tkinter.TclError, app.state)
+        paths.save_settings(background=True)                                                # no icon to come back with
+        app = self.app(); app.tray = mock.Mock(ok=False, news=queue.Queue()); app.close(); self.assertRaises(tkinter.TclError, app.state)
+
+    def test_quit_asks_while_working(self):
+        paths.save_settings(tutorial_done=True); app = self.app(); chat = mock.Mock(busy="fix", mod={"title": "M"}); app.chats["m"] = chat
+        app.tray = mock.Mock(ok=True, news=queue.Queue()); app.close(); chat.stop.assert_not_called()
+        for answer in (False, True):
+            with mock.patch("tkinter.messagebox.askyesno", return_value=answer), mock.patch.object(type(app), "focus_force"):
+                self.assertEqual(app.quit_app(), answer)
+            self.assertEqual(chat.stop.called, answer)
 
     def test_skip_is_remembered(self):
         app = self.app(); app.tutorial.finish(); self.assertTrue(paths.settings()["tutorial_done"])

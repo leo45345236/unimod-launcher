@@ -34,6 +34,31 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Unimod Launcher.exe"; AppUser
 [Run]
 Filename: "{app}\Unimod Launcher.exe"; Description: "Open {#AppName}"; Flags: nowait postinstall skipifsilent
 [Code]
+// The launcher may be running without a window. Ask it to quit; if a job is running, it asks the user first.
+procedure QuitLauncher;
+var Window: HWND; Tries: Integer;
+begin
+  Window := FindWindowByClassName('UnimodLauncherTray');
+  if Window = 0 then Exit;
+  PostMessage(Window, $8003, 0, 0);
+  for Tries := 1 to 100 do begin
+    if not CheckForMutexes('UnimodLauncherRunning') then Exit;
+    Sleep(100);
+  end;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  QuitLauncher;
+  Result := True;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  QuitLauncher;
+  Result := True;
+end;
+
 function HasDisabledMods(Folder: String): Boolean;
 var Found: TFindRec;
 begin
