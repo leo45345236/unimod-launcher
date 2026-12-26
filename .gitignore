@@ -1,0 +1,8 @@
+__pycache__/
+chats/
+mods.json
+settings.json
+docs/superpowers/
+build/
+dist/
+move_my_data.py

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unimod Launcher guide</title><style>body{margin:0;background:#12121b;color:#e4e6ea;font:17px/1.6 "Segoe UI",system-ui,sans-serif}
+body::before{content:"";display:block;height:4px;background:linear-gradient(90deg,#1a6dff,#c822ff)}
+main{max-width:820px;margin:0 auto;padding:32px 20px 80px}h1{font-size:2.2em;line-height:1.2}h2{margin-top:2.2em}
+nav{background:#1b1b29;border-radius:14px;padding:14px 22px}nav a{display:block;padding:3px 0}a{color:#9d8bff}
+img{max-width:100%;border-radius:12px;border:1px solid #2a2a3f}li{margin:.35em 0}</style></head>
+<body><main>
+<h1>Unimod Launcher guide</h1>
+<p>Type what you want in your game, and an AI builds the mod for you. Unofficial app, made with universal-modder.</p>
+<nav><a href="#install">Install</a><a href="#connect-your-ai">Connect your AI</a><a href="#make-your-first-mod">Make your first mod</a><a href="#your-library">Your library</a><a href="#change--fix-and-undo">Change, Fix and Undo</a><a href="#disable-and-delete">Disable and delete</a><a href="#stay-safe">Stay safe</a><a href="#when-something-goes-wrong">When something goes wrong</a><a href="#updates">Updates</a><a href="#remove-the-app">Remove the app</a></nav>
+<h2 id="install">Install</h2>
+<ol><li>Download the setup file from the release page and open it. You don&#x27;t need admin rights.</li><li>Windows may show &quot;Windows protected your PC&quot;, because the app is not signed with a paid certificate. Compare the file&#x27;s SHA-256 with the one on the release page. If they match, click More info, then Run anyway. If they don&#x27;t match, delete the file.</li><li>Open Unimod Launcher from the Start menu. A short tutorial starts by itself. You can see it again from Settings.</li></ol>
+<h2 id="connect-your-ai">Connect your AI</h2>
+<img src="images/setup.png" alt="The setup list in Settings">
+<p>Making mods needs Claude or Grok Build. You use your own account, and its usage limits count. Claude needs a paid plan; the free plan is not enough.</p>
+<p>Open Settings and choose who works on your mods. The list below shows what is missing. Click Install or Sign in next to each red cross, from top to bottom, then Check again. You sign in in the AI&#x27;s own window; this app never sees your password.</p>
+<p>FFmpeg is optional. Some mods use AI-made pictures or sounds from a service called fal, which costs extra. You can always tell the AI not to use it.</p>
+<h2 id="make-your-first-mod">Make your first mod</h2>
+<img src="images/make.png" alt="The Make a mod tab">
+<ol><li>Open Make a mod and tick your game. If it isn&#x27;t listed, click Add a game that isn&#x27;t listed and choose the program that starts it.</li><li>Describe what you want. Say what it does, how it looks and which key starts it.</li><li>If you ticked two games, choose which one gets modded. The other one is only used for ideas or content.</li><li>Click Let Claude do it, or Let Grok Build do it. The AI opens in its own window. Answer its questions there.</li></ol>
+<p>Start small. One weapon, one creature or one new rule works better than a whole new game. Big ideas can take hours and use a lot of your AI limit, and not every game can be modded.</p>
+<h2 id="your-library">Your library</h2>
+<img src="images/library.png" alt="The library with all mods">
+<p>All mods shows every mod on your PC. By game shows your games; click one to see only its mods, start it, or make a new mod for it. Use the search box and the On, Off and Not finished filters to find a mod quickly.</p>
+<ul><li>Installed: all files of the mod are in place. This doesn&#x27;t prove that the mod works.</li><li>Partly missing: some files are gone, often after a game update. Try Fix.</li><li>Not finished yet: the AI hasn&#x27;t marked the mod as done.</li><li>Disabled: you turned the mod off.</li></ul>
+<p>What changed shows what the mod does to your game and lists its files.</p>
+<h2 id="change--fix-and-undo">Change, Fix and Undo</h2>
+<img src="images/chat.png" alt="A chat about a mod">
+<ul><li>Change opens a chat about the mod. Ask for something like &quot;make it faster&quot; or &quot;use another key&quot;.</li><li>Fix lets the AI look for the error by itself and repair it. Use it when a mod stops working.</li><li>Undo last change, in the chat window, puts the mod&#x27;s files back as they were before the last change.</li></ul>
+<p>The app saves a copy of the mod&#x27;s files before every job. It does not save your game saves, so keep your own copy of saves you care about.</p>
+<h2 id="disable-and-delete">Disable and delete</h2>
+<ul><li>Disable takes the mod out of the game and keeps its files safe. Enable puts it back.</li><li>Delete takes the mod out of the game and moves its files to the Recycle Bin. The project folder stays unless you tick the box.</li></ul>
+<p>Files that another active mod needs stay in the game. Close the game first; the app never closes it for you. A save made with a mod may not load without it.</p>
+<p>Sometimes the app refuses, because it doesn&#x27;t know which files belong to the game itself. Press Fix once, so the AI writes that down, then try again.</p>
+<h2 id="stay-safe">Stay safe</h2>
+<ul><li>Play modded games offline or in private matches. Online games can ban you, even for harmless mods.</li><li>Don&#x27;t use this app to cheat against other people or to get around anti-cheat.</li><li>The AI works on the real files on your PC. Read what it asks before you say yes.</li><li>Only mod games you own, and don&#x27;t share a game&#x27;s own files.</li></ul>
+<h2 id="when-something-goes-wrong">When something goes wrong</h2>
+<ul><li>The button says Finish the setup: open Settings and install what has a red cross.</li><li>An install fails: check your internet connection, then try again. If Windows asks for permission, click Yes.</li><li>The AI stops or says you reached a limit: wait until your limit resets, then use Continue on the mod.</li><li>Files are in use: close the game and its launcher, then try again.</li><li>The game doesn&#x27;t start any more: disable the mod. If that doesn&#x27;t help, repair the game in Steam: right-click it, then Properties, Installed Files, Verify.</li><li>The mod is gone after a game update: press Fix.</li></ul>
+<h2 id="updates">Updates</h2>
+<p>When there is a new version, a Get version button appears in the Library. It opens the download page; install the new version over the old one. Your mods and chats stay. At the start the app asks GitHub for the newest version number. You can turn that off in Settings, under Tell me about new versions.</p>
+<h2 id="remove-the-app">Remove the app</h2>
+<p>Uninstall it from Windows Settings, under Apps. Your mods stay in your games, and your projects stay in the mods folder in your user folder. Turn every disabled mod on again first if you want to keep it.</p>
+</main></body></html>

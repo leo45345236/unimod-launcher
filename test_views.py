@@ -1,0 +1,65 @@
+import runpy, tempfile, time, tkinter, unittest
+from pathlib import Path
+from unittest import mock
+import core, help_text, paths, setup_ai, updates, views
+
+for what in ("lift", "focus"):          # don't get in the way of someone working on this PC
+    setattr(views.Tutorial, what, lambda self, *a: self.attributes("-alpha", 0))
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.d = Path(t.name)
+        self.ok = False
+        items = lambda ai: [setup_ai.Item(k, k, self.ok, "", "x", k != "ffmpeg") for k in ("git", "ai", "login", "modder", "ffmpeg")]
+        for target, name, value in ((paths, "DATA", self.d / "data"), (core, "PROJECTS", self.d / "mods"), (setup_ai, "check", items),
+                                    (core, "find_games", lambda: [{"name": "G", "appid": None, "path": str(self.d)}])):
+            p = mock.patch.object(target, name, value); p.start(); self.addCleanup(p.stop)
+
+    def app(self):
+        app = runpy.run_path("app.pyw", run_name="test")["App"](); app.geometry("+-4000+0")
+        app.attributes("-alpha", 0); self.addCleanup(self.close, app)
+        self.turn(app); return app
+
+    def close(self, app):
+        try: app.destroy()
+        except tkinter.TclError: pass          # the test closed it itself
+
+    def turn(self, app, seconds=1.0):
+        end = time.time() + seconds
+        while time.time() < end: app.update(); time.sleep(.02)
+
+    def test_tutorial_shows_once(self):
+        app = self.app(); self.assertIsNotNone(app.tutorial)
+        for _ in range(3): app.tutorial.go(1); self.turn(app, .2)
+        app.tutorial.use("low gravity"); self.turn(app, .3)
+        self.assertEqual(app.wish.get("1.0", "end").strip(), "low gravity"); self.assertEqual(app.tabs.get(), "Make a mod")
+        self.assertFalse((self.d / "mods").exists())                 # nothing was started
+        self.assertIsNone(app.tutorial); app.destroy()
+        self.assertIsNone(self.app().tutorial)
+
+    def test_help_shows_every_topic(self):
+        paths.save_settings(tutorial_done=True); app = self.app()
+        for name, blocks in help_text.guide()[1:]:
+            app.help.show(name); shown = app.help.text.get("1.0", "end")
+            for part in [name] + [t for k, t in blocks if k != "img"]: self.assertIn(part, shown)
+
+    def test_update_notice(self):
+        paths.save_settings(tutorial_done=True)
+        with mock.patch.object(updates, "newer", lambda repo, v: ("9.0.0", "https://x")): app = self.app()
+        self.assertIn("Get version 9.0.0", [w.cget("text") for w in app.top.winfo_children()]); app.destroy()
+        paths.save_settings(check_updates=False)
+        with mock.patch.object(updates, "newer") as ask: self.app(); ask.assert_not_called()
+
+    def test_skip_is_remembered(self):
+        app = self.app(); app.tutorial.finish(); self.assertTrue(paths.settings()["tutorial_done"])
+
+    def test_make_a_mod_waits_for_the_setup(self):
+        paths.save_settings(tutorial_done=True)
+        app = self.app(); app.make_for("G"); app.idea("x"); self.turn(app, .2)
+        self.assertEqual(app.go.cget("text"), "Finish the setup")
+        self.ok = True; app.setup.check(); self.turn(app, .6)
+        self.assertEqual(app.go.cget("text"), "Let Claude do it"); self.assertEqual(app.go.cget("state"), "normal")
+
+
+unittest.main()

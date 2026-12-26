@@ -1,0 +1,36 @@
+# Tries the installer and the Install buttons on a fresh Windows PC. Started by hand.
+name: Clean PC test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          python -m venv build/venv
+          build/venv/Scripts/python -m pip install -q pyinstaller==6.22.3 customtkinter==6.0.0 pillow==12.3.0
+          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe")) { choco install innosetup -y --no-progress | Select-Object -Last 3 }
+          build/venv/Scripts/python build.py
+      - name: Install the app and start it
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist/UnimodLauncher-Setup-*.exe).FullName
+          Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER" -Wait
+          $exe = "$env:LOCALAPPDATA/Programs/Unimod Launcher/Unimod Launcher.exe"
+          Start-Process $exe "--self-test $env:RUNNER_TEMP/ok.txt" -Wait
+          if ((Get-Content "$env:RUNNER_TEMP/ok.txt") -ne "ok") { throw "The app does not start" }
+      - name: Try the Install buttons
+        shell: pwsh
+        run: build/venv/Scripts/python clean_pc.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/UnimodLauncher-Setup-*

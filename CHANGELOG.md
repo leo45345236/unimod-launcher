@@ -1,0 +1,11 @@
+# Changelog
+
+## 1.0.0
+
+First public version.
+
+- Make a mod by typing what you want, with Claude or Grok Build and universal-modder.
+- Library with all mods, and mods by game.
+- Change, Fix and Undo for every mod.
+- Disable, enable and delete mods.
+- Setup list, tutorial, guide and update notices.
