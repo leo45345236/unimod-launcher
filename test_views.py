@@ -54,10 +54,10 @@ class T(unittest.TestCase):
     def test_close_hides_it(self):
         paths.save_settings(tutorial_done=True); app = self.app(); app.show_tutorial(); self.turn(app, .3)
         app.tray = mock.Mock(ok=True, news=queue.Queue()); app.close(); self.turn(app, .3)
-        self.assertEqual((app.state(), app.tutorial.state()), ("withdrawn", "withdrawn")); app.tray.say.assert_called_once()
+        self.assertEqual((app.state(), app.tutorial.state()), ("withdrawn", "withdrawn")); self.assertEqual(app.tray.mock_calls, [])     # and no message
         with mock.patch.object(type(app), "focus_force"): app.tray.news.put("open"); self.turn(app, .5)
         self.assertEqual((app.state(), app.tutorial.state()), ("normal", "normal"))
-        app.close(); self.turn(app, .2); app.tray.say.assert_called_once()                 # said only once
+        app.close(); self.turn(app, .2)
         app.tray.news.put("quit"); self.turn(app, .6); self.assertRaises(tkinter.TclError, app.state); app.tray.remove.assert_called()
 
     def test_close_really_closes(self):

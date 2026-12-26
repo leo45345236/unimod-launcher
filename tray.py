@@ -69,14 +69,14 @@ class Tray:
         while self.hwnd and user.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             user.DispatchMessageW(ctypes.byref(msg))
 
-    def data(self, flags, **more):
-        return Data(size=ctypes.sizeof(Data), hwnd=self.hwnd, id=1, flags=flags, message=ICON, icon=self.picture, tip=self.tip, **more)
+    def data(self, flags):
+        return Data(size=ctypes.sizeof(Data), hwnd=self.hwnd, id=1, flags=flags, message=ICON, icon=self.picture, tip=self.tip)
 
     def add(self):
         return bool(shell.Shell_NotifyIconW(0, ctypes.byref(self.data(7))))
 
     def handle(self, hwnd, message, wparam, lparam):
-        if message == ICON and lparam in (0x202, 0x405):         # a click on the icon or on its message
+        if message == ICON and lparam == 0x202:                  # a click on the icon
             self.news.put("open")
         elif message == ICON and lparam == 0x205:
             self.menu(hwnd)
@@ -106,9 +106,6 @@ class Tray:
         user.DestroyMenu(menu)
         if picked:
             self.news.put("open" if picked == 1 else "quit")
-
-    def say(self, title, text):
-        shell.Shell_NotifyIconW(1, ctypes.byref(self.data(0x10, title=title, info=text, info_flags=1)))
 
     def remove(self):
         if self.hwnd:

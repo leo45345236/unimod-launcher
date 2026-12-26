@@ -4,6 +4,8 @@
 
 ![The library](guide/images/library.png)
 
+> **Beta:** this is the first public version. It was tested on a few PCs and games, so expect some rough edges. Found a problem? [Tell me here](https://github.com/leo45345236/unimod-launcher/issues).
+
 ## Get it
 
 Download `UnimodLauncher-Setup` from the [newest release](https://github.com/leo45345236/unimod-launcher/releases/latest) and open it. No admin rights needed. A short tutorial shows you the rest.

@@ -19,7 +19,7 @@ class T(unittest.TestCase):
                 f = Path(t) / coding; f.write_bytes(("x" + str(Path.home())).encode(coding)); self.assertTrue(build.leaks([f]))
 
     def test_texts_fit_the_version(self):
-        self.assertIn(f"## {version.VERSION}\n", (HERE / "CHANGELOG.md").read_text("utf-8"))
+        self.assertIn(f"## {version.VERSION} (beta)\n", (HERE / "CHANGELOG.md").read_text("utf-8"))
         self.assertIn(f"github.com/{version.REPO}/releases", (HERE / "README.md").read_text("utf-8"))
 
     def test_other_programs_get_a_clean_environment(self):

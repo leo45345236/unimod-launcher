@@ -360,9 +360,6 @@ class App(ctk.CTk):
         self.hidden = [x for x in self.winfo_children() if isinstance(x, ctk.CTkToplevel) and x.state() == "normal"]
         for x in [*self.hidden, self]:
             x.withdraw()
-        if not paths.settings().get("background_told"):
-            self.tray.say("Unimod Launcher is still running", "Click this icon to open it again. Right-click it and choose Quit to close it.")
-            self.safely(lambda: paths.save_settings(background_told=True))
 
     def show(self):
         for x in [self, *self.hidden]:
@@ -564,7 +561,7 @@ class App(ctk.CTk):
         if paths.settings().get("background", True):
             stay.select()
         stay.pack(side="left")
-        ctk.CTkLabel(more, text=f"Version {version.VERSION}. Unofficial app, made with universal-modder.", text_color=MUTED).pack(side="right", padx=8)
+        ctk.CTkLabel(tab, text=f"Version {version.VERSION} (beta). Unofficial app, made with universal-modder.", text_color=MUTED).pack(anchor="w", padx=8)
 
     def pick_ai(self):
         if not self.safely(lambda: core.set_ai(self.ai.get())):
