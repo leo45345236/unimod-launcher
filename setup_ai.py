@@ -46,6 +46,41 @@ def run(*cmd, timeout=60):
         return False, str(e)
 
 
+def python_folders():
+    """Where a python.exe may be: first the PATH, then what Python's installer wrote down (it may not be on the PATH)."""
+    found = os.environ.get("PATH", "").split(os.pathsep)
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(root, r"Software\Python\PythonCore") as core_key:
+                names = [winreg.EnumKey(core_key, i) for i in range(winreg.QueryInfoKey(core_key)[0])]
+        except OSError:
+            continue
+        for name in names:
+            try:
+                found.append(winreg.QueryValue(root, rf"Software\Python\PythonCore\{name}\InstallPath"))
+            except OSError:
+                pass
+    return list(dict.fromkeys(f.rstrip("\\/") for f in found if f))
+
+
+def find_python():
+    """Look for a real Python 3.10 or newer and make it the one that "python" starts, here and in the AI's window.
+    Windows has a python.exe of its own that only opens the Store, and it can come first on the PATH."""
+    first = True
+    for folder in python_folders():
+        exe = os.path.join(folder, "python.exe")
+        if not os.path.lexists(exe):
+            continue
+        ok, text = run(exe, "--version")
+        version = re.search(r"Python 3\.(\d+)", text)
+        if ok and version and int(version[1]) >= 10:
+            if not first or folder not in [p.rstrip("\\/") for p in os.environ.get("PATH", "").split(os.pathsep)]:
+                os.environ["PATH"] = os.pathsep.join([folder, os.path.join(folder, "Scripts"), os.environ.get("PATH", "")])
+            return True
+        first = False
+    return False
+
+
 def signed_in(ai):
     if ai == "claude":
         try:
@@ -64,11 +99,9 @@ def has(key, ai):
         return signed_in(ai)
     if key == "modder":
         return "universal-modder" in run(core.ai_exe(ai), "plugin", "list")[1]
-    ok, text = run(key, "-version" if key == "ffmpeg" else "--version")
     if key == "python":
-        found = re.search(r"Python 3\.(\d+)", text)
-        return ok and bool(found) and int(found[1]) >= 10
-    return ok
+        return find_python()
+    return run(key, "-version" if key == "ffmpeg" else "--version")[0]
 
 
 def check(ai):
@@ -113,4 +146,6 @@ def install(key, ai):
     if has(key, ai):
         return True, "Installed."
     last = " ".join(text.split())[-300:]
+    if key in WINGET and (ok or "already installed" in text):
+        return False, "Windows says it is installed, but the launcher can't find it yet. Restart your PC, then open the launcher again." + f"\n\nDetails: {last}"
     return False, "It could not be installed. Try again, and check your internet connection if it keeps failing." + (f"\n\nDetails: {last}" if last else "")

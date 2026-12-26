@@ -1,4 +1,4 @@
-import json, subprocess, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 import core, setup_ai
@@ -10,6 +10,7 @@ READY = {"auth status": (0, '{"loggedIn": true}'), "plugin list": (0, "universal
 class T(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.d = Path(t.name)
+        (self.d / "python.exe").touch()
         self.answers, self.ran, self.there = dict(READY), [], True
         def run(cmd, **k):
             line = " ".join(map(str, cmd)); self.ran.append(line)
@@ -17,7 +18,7 @@ class T(unittest.TestCase):
             if code is None: raise FileNotFoundError(line)
             return subprocess.CompletedProcess(cmd, code, out.encode(), b"")
         for target, name, value in ((setup_ai.subprocess, "run", run), (core, "installed", lambda ai: self.there), (core, "ai_exe", lambda ai: ai),
-                                    (core, "HOME", self.d), (setup_ai, "fresh_path", lambda: None)):
+                                    (core, "HOME", self.d), (setup_ai, "fresh_path", lambda: None), (setup_ai, "python_folders", lambda: [str(self.d)])):
             p = mock.patch.object(target, name, value); p.start(); self.addCleanup(p.stop)
 
     def missing(self, ai="claude"): return [i.key for i in setup_ai.check(ai) if not i.ok]
@@ -58,7 +59,39 @@ class T(unittest.TestCase):
     def test_said_ok_but_still_missing(self):
         self.answers["git"] = (None, "")
         self.answers = {"winget": (0, "done"), **self.answers}
-        self.assertFalse(setup_ai.install("git", "claude")[0])
+        ok, text = setup_ai.install("git", "claude"); self.assertFalse(ok); self.assertIn("Restart", text)
+        self.answers["winget"] = (1, "Found an existing package already installed. No available upgrade found.")
+        ok, text = setup_ai.install("git", "claude"); self.assertFalse(ok); self.assertNotIn("internet", text)
+
+
+class FindPython(unittest.TestCase):
+    """With real programs: where.exe stands in for the Store's python.exe, which is no Python either."""
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.stub = Path(t.name)
+        shutil.copy(r"C:\Windows\System32\where.exe", self.stub / "python.exe")
+        self.real = sys.base_prefix
+        p = mock.patch.dict(setup_ai.os.environ, {"PATH": os.environ["PATH"]}); p.start(); self.addCleanup(p.stop)
+
+    def look(self, *path, known=()):
+        os.environ["PATH"] = os.pathsep.join(map(str, path))
+        with mock.patch.object(setup_ai.winreg, "OpenKey", side_effect=OSError):
+            folders = setup_ai.python_folders() + list(known)
+        with mock.patch.object(setup_ai, "python_folders", lambda: folders):
+            return setup_ai.find_python()
+
+    def first(self): return str(Path(shutil.which("python")).parent).lower()
+
+    def test_the_store_one_comes_first(self):
+        self.assertTrue(self.look(self.stub, self.real)); self.assertEqual(self.first(), self.real.lower())
+        before = os.environ["PATH"]; self.assertTrue(setup_ai.find_python()); self.assertEqual(os.environ["PATH"], before)
+
+    def test_not_on_the_path(self):
+        self.assertTrue(self.look(self.stub, known=[self.real])); self.assertEqual(self.first(), self.real.lower())
+        self.assertTrue(self.look(known=[self.real])); self.assertEqual(self.first(), self.real.lower())
+
+    def test_only_the_store_one(self): self.assertFalse(self.look(self.stub))
+
+    def test_registry(self): self.assertTrue(setup_ai.python_folders())
 
 
 class PowerShell(unittest.TestCase):
