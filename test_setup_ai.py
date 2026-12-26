@@ -61,4 +61,11 @@ class T(unittest.TestCase):
         self.assertFalse(setup_ai.install("git", "claude")[0])
 
 
+class PowerShell(unittest.TestCase):
+    def test_works_when_started_from_powershell_7(self):
+        with mock.patch.dict(setup_ai.os.environ, {"PSModulePath": r"C:\no\such\folder"}):
+            ok, text = setup_ai.run("powershell", "-NoProfile", "-Command", "(Get-Command Get-FileHash).Name")
+        self.assertTrue(ok, text); self.assertIn("Get-FileHash", text)
+
+
 unittest.main()

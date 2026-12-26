@@ -247,7 +247,8 @@ def window_command(ai, dirs=(), resume=False):
 
 
 def clean_env():
-    env = dict(os.environ)
+    # PowerShell 7 hands this on, and then Windows PowerShell can't find its own commands. Without it each one uses its default.
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
     if getattr(sys, "frozen", False):      # the installed app has its own Python; other programs must not use its parts
         env = {k: v for k, v in env.items() if k not in ("TCL_LIBRARY", "TK_LIBRARY") and not k.startswith("_PYI_")}
     if "CLAUDECODE" in env:  # the launcher itself was started from a Claude session

@@ -113,4 +113,4 @@ def install(key, ai):
     if has(key, ai):
         return True, "Installed."
     last = " ".join(text.split())[-300:]
-    return False, "It could not be installed. Check your internet connection and try again." + (f"\n\nDetails: {last}" if last else "")
+    return False, "It could not be installed. Try again, and check your internet connection if it keeps failing." + (f"\n\nDetails: {last}" if last else "")
