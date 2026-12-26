@@ -59,7 +59,7 @@ The app saves a copy of the mod's files before every job. It does not save your 
 
 Files that another active mod needs stay in the game. Close the game first; the app never closes it for you. A save made with a mod may not load without it.
 
-Sometimes the app refuses, because it doesn't know which files belong to the game itself. Press Fix once, so the AI writes that down, then try again.
+Sometimes the app doesn't know yet which files belong to the game itself. It then offers to let your AI find out. Say yes, wait for the answer, then press the button again.
 
 ## Stay safe
 

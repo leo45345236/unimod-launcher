@@ -144,6 +144,13 @@ class T(unittest.TestCase):
         paths.save_settings(vault=str(self.d / "proj"))
         self.assertIn("claude-log", c.prompt("x")); self.assertIn(str(self.d / "proj"), c.dirs())
 
+    def test_missing_facts_are_asked_for_until_known(self):
+        c = agent.Chat(self.mod); self.assertIn("no `originals` yet", c.prompt("x"))
+        ok, reply = self.go(c, agent.FACTS); self.assertIn("still not complete", reply)
+        self.assertEqual(c.state["messages"][0][1], "Find out which files belong to this mod")
+        c.info.write_text(json.dumps({**self.mod, "originals": {}}), "utf-8")
+        self.assertNotIn("no `originals` yet", c.prompt("x")); self.assertNotIn("still not", self.go(c, agent.FACTS)[1])
+
     def test_fix_prompt(self):
         ok, reply = self.go(agent.Chat(self.mod), "", fix=True); self.assertIn("Find the error", reply)
 

@@ -31,8 +31,8 @@ How to work:
 - After a change, update the notes and the facts file. In the facts file keep the same keys, and list in `files`
   the full path of every file the mod adds to or changes in the game. In `originals` list each of the game's own files
   that the mod changed, with the full path of a backup of the original: {{"<game file>": "<backup>"}}. Use {{}} if the
-  mod only added files. The launcher needs it to turn the mod off, so check it against the game folder and never guess.
-- Reply in plain text without Markdown, in the user's language, in a few short sentences: what you did, and what they should check.
+  mod only added files. Leave out logs and caches that the game or a mod loader makes by itself. The launcher needs it to turn the mod off, so check it against the game folder and never guess.
+{todo}- Reply in plain text without Markdown, in the user's language, in a few short sentences: what you did, and what they should check.
 </launcher>
 
 """
@@ -44,10 +44,18 @@ no other notes unless the user asks.
 
 """
 
+TODO = """- The facts file has no `originals` yet, so the launcher can't turn this mod off. Write it down in this job, even if you
+  change nothing else: compare the mod's files with the game folder and the notes, complete `files`, and set `originals`.
+  If one of the game's own files was changed and there is no backup, leave `originals` out and tell the user.
+"""
+
+FACTS = """Only complete the facts file now, as described above, so this mod can be turned off. Do not change the mod or the
+game. Reply with which files the mod added and which of the game's own files it changed."""
+
 FIX = """Something is wrong with this mod. Find the error and fix it. Check that every listed file exists, the game's and
 the mod loader's newest logs and crash reports (for example BepInEx/LogOutput.log, Unity's Player.log, Minecraft's
 logs/latest.log), whether the game was updated after the mod was built, and the mod's code. Fix the cause, rebuild and
-install. If you find nothing wrong, change nothing and say so. Reply with what was wrong and what you did."""
+install. If you find nothing wrong, leave the mod and the game as they are and say so. Reply with what was wrong and what you did."""
 
 
 def vault():
@@ -149,7 +157,7 @@ class Chat:
             raise RuntimeError("This mod is turned off. Press Enable first.")
         self.ai = core.get_ai()
         self.busy, self.status, self.stopped = ("fix" if fix else "change"), "Starting", False
-        self.say("you", "Fix this mod" if fix else text)
+        self.say("you", "Fix this mod" if fix else "Find out which files belong to this mod" if text == FACTS else text)
 
     def run(self, text, fix=False):
         """Do the job. Returns (ok, reply). Never raises."""
@@ -165,6 +173,8 @@ class Chat:
             ok, reply = self.ask(FIX if fix else text)
         except Exception as e:
             ok, reply = False, f"{core.AIS[self.ai]} couldn't be started. ({e})"
+        if ok and text == FACTS and not self.knows_originals():
+            reply += "\n\n(The list is still not complete, so the mod can't be turned off yet.)"
         try:
             if self.settle() and self.stopped:
                 reply += " Some files were already changed. Undo last change puts them back."
@@ -192,7 +202,8 @@ class Chat:
         paths = {g["name"]: g["path"] for g in core.find_games()}
         games = ", ".join(f"{g} ({paths[g]})" if g in paths else g for g in m["games"]) or "unknown"
         head = RULES.format(title=m["title"], games=games, folder=self.folder,
-                            notes=self.folder / m.get("notes", "MODLOG.md"), info=self.info)
+                            notes=self.folder / m.get("notes", "MODLOG.md"), info=self.info,
+                            todo="" if self.knows_originals() else TODO)
         if vault():
             head += NOTES.format(vault=vault().as_posix())
         note = self.state["note"]
@@ -203,6 +214,10 @@ class Chat:
         if history:
             history = "<earlier_chat>\nYou have not seen this part of the chat about this mod yet:\n\n" + history + "\n</earlier_chat>\n\n"
         return head + history + (note + "\n\n" if note else "") + text
+
+    def knows_originals(self):
+        info = core._json(self.info)
+        return isinstance((info if isinstance(info, dict) else self.mod).get("originals"), dict)
 
     def dirs(self):
         found = [g["path"] for g in core.find_games() if g["name"] in self.mod["games"]]

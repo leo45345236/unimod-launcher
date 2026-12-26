@@ -13,6 +13,10 @@ class Blocked(RuntimeError):
     """Nothing was changed. The message says why."""
 
 
+class Unknown(Blocked):
+    """The mod's facts are not complete. The AI can write them down."""
+
+
 def norm(p):
     return os.path.normcase(os.path.abspath(p))
 
@@ -41,6 +45,12 @@ def put(src, dst):
     finally:
         if tmp.exists():
             tmp.unlink()
+
+
+def rewritten(p):
+    """Logs and caches: the game makes new ones by itself, so a different one is no reason to stop."""
+    p = Path(p)
+    return p.suffix.lower() == ".log" or "cache" in [x.lower() for x in p.parent.parts]
 
 
 def is_disabled(mod):
@@ -127,15 +137,15 @@ def plan(mod, mods):
         if len(f.parts) < 3 or f.is_dir() and any(inside(g, f) for g in games):
             raise Blocked(f"The mod lists a whole game or drive as its own ({f}). Press Fix so the list gets corrected.")
     files, keep = listed(mod), used(mod, mods)
+    if not mod["files"]:
+        raise Unknown("This mod has no list of its files yet.")
     if not files:
-        raise Blocked("This mod lives in its own folder and has no files in a game, so there is nothing to turn off."
-                      if mod["files"] else "This mod has no list of its files yet. Press Fix first.")
+        raise Blocked("This mod lives in its own folder and has no files in a game, so there is nothing to turn off.")
     there = {n: p for n, p in files.items() if os.path.isfile(p)}
     if not there:
         raise Blocked("None of this mod's files are in the game.")
     if not isinstance(mod.get("originals"), dict):
-        raise Blocked("The launcher can't tell which files this mod added and which of the game's own files it changed. "
-                      "Press Fix so that gets written down first.")
+        raise Unknown("The launcher can't tell which files this mod added and which of the game's own files it changed.")
     backups = originals(mod, mods)
     lost = [Path(p).name for n, p in there.items() if n not in keep and n in backups and not os.path.isfile(backups[n])]
     if lost:
@@ -209,7 +219,7 @@ def enable(mod, mods):
         p = Path(e["path"])
         if not Path(p.anchor).exists():
             raise Blocked(f"The drive {p.drive} isn't there. Connect it and try again.")
-        if norm(p) in keep and p.is_file():
+        if p.is_file() and (norm(p) in keep or rewritten(p) and not e["original"]):
             already.append(e["path"])
             continue
         now = sha(p) if p.is_file() else None

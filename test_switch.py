@@ -57,7 +57,8 @@ class T(unittest.TestCase):
         Path(self.a["originals"][str(self.game / "data.pak")]).unlink()
         with self.assertRaisesRegex(switch.Blocked, "data.pak"): switch.disable(self.a, self.mods)
         del self.a["originals"]
-        with self.assertRaisesRegex(switch.Blocked, "Fix"): switch.disable(self.a, self.mods)
+        with self.assertRaises(switch.Unknown): switch.disable(self.a, self.mods)
+        with self.assertRaises(switch.Unknown): switch.disable({**self.b, "files": []}, self.mods)
         self.assertIn("a.dll", self.files())
         gone = {**self.b, "files": ["Q:/nowhere/x.dll"]}
         with self.assertRaisesRegex(switch.Blocked, "Q:"): switch.disable(gone, [gone])
@@ -119,6 +120,13 @@ class T(unittest.TestCase):
         (self.game / "a.dll").unlink(); (self.game / "data.pak").write_text("game update")
         with self.assertRaisesRegex(switch.Blocked, "data.pak"): switch.enable(self.a, self.mods)
         self.assertEqual(self.files()["data.pak"], "game update"); self.assertTrue(switch.is_disabled(self.a))
+
+    def test_new_logs_and_caches_are_no_problem(self):
+        for n in ("out.log", "cache/x.dat"):
+            p = self.game / n; p.parent.mkdir(exist_ok=True); p.write_text("old"); self.a["files"].append(str(p))
+        switch.disable(self.a, self.mods); self.assertNotIn("out.log", self.files())
+        (self.game / "out.log").write_text("new"); switch.enable(self.a, self.mods)
+        self.assertEqual({k: v for k, v in self.files().items() if k in ("out.log", "x.dat", "a.dll")}, {"out.log": "new", "x.dat": "old", "a.dll": "mod a"})
 
     def test_delete(self):
         switch.delete(self.a, self.mods)

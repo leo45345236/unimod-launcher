@@ -236,8 +236,15 @@ class App(ctk.CTk):
                 action()
                 self.jobs.put((key, None))
             except Exception as e:
-                self.jobs.put((key, str(e)))
+                self.jobs.put((key, e))
         threading.Thread(target=work).start()           # not a daemon: closing the window lets it finish
+
+    def offer_facts(self, key, problem):
+        ai = core.AIS[core.get_ai()]
+        if messagebox.askyesno("One step first", f"{problem} Nothing was changed.\n\nLet {ai} find out now? It only looks and writes a list, "
+                               f"and uses a little of your {ai} limit. When it's done, try again."):
+            if self.ask(key, agent.FACTS):
+                self.open_chat(key)
 
     def toggle(self, m, key):
         off = switch.is_disabled(m)
@@ -306,8 +313,10 @@ class App(ctk.CTk):
             key, problem = self.jobs.get()
             self.switching.pop(key, None)
             self.refresh()
-            if problem:
-                messagebox.showwarning("Nothing was changed" if "nothing" in problem.lower() else "That didn't work", problem)
+            if isinstance(problem, switch.Unknown):
+                self.offer_facts(key, problem)
+            elif problem:
+                messagebox.showwarning("Nothing was changed" if "nothing" in str(problem).lower() else "That didn't work", str(problem))
         for key, chat in self.chats.items():
             if chat.busy and key in self.windows:
                 self.windows[key].show_status()
