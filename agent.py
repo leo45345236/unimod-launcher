@@ -29,7 +29,8 @@ How to work:
 - Back up game saves before touching them. The launcher has already backed up the mod's own files.
 - Finish everything before you reply. Nothing keeps running after your reply.
 - After a change, update the notes and the facts file. In the facts file keep the same keys, and list in `files`
-  the full path of every file the mod adds to or changes in the game. In `originals` list each of the game's own files
+  the full path of every file the mod adds to or changes in the game, and of the mod loader and libraries it needs, even
+  if another mod brought them. Never list a folder that also holds other mods or the game's own files. In `originals` list each of the game's own files
   that the mod changed, with the full path of a backup of the original: {{"<game file>": "<backup>"}}. Use {{}} if the
   mod only added files. Leave out logs and caches that the game or a mod loader makes by itself. The launcher needs it to turn the mod off, so check it against the game folder and never guess.
 {todo}- Reply in plain text without Markdown, in the user's language, in a few short sentences: what you did, and what they should check.

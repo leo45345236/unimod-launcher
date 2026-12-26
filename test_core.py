@@ -67,5 +67,6 @@ class T(unittest.TestCase):
         a = json.loads((folder / "modapp.json").read_text("utf-8"))
         self.assertEqual((a["appid"], a["target"], a["play"]), (2, "GTA", [{"label": "Play", "steam": 2}]))
         self.assertIn("Change this game: GTA", (folder / "REQUEST.md").read_text("utf-8"))
+        self.assertIn("even if they were already there for another mod", (folder / "REQUEST.md").read_text("utf-8"))
 
 unittest.main()

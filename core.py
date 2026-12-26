@@ -179,7 +179,9 @@ Change this game: {target}. Any other game listed is only there to take ideas or
   tested, set `state` to "done" and fill in:
   - `title`, `summary`: short, plain language
   - `changes`: list of plain sentences saying what was changed
-  - `files`: full paths of every file added to or changed in the game
+  - `files`: full paths of every file added to or changed in the game. Also list the mod loader and libraries this mod
+    needs, even if they were already there for another mod: the app keeps shared files as long as a mod needs them.
+    Leave out logs and caches, and never list a folder that also holds other mods or the game's own files
   - `originals`: for each of the game's own files you changed, its full path and the full path of your backup of the
     original, as {{"<game file>": "<backup>"}}. Use {{}} if you only added files. The app needs it to turn the mod off.
   - `how`: how to reach the mod in the game, with keys

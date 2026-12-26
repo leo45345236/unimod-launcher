@@ -128,6 +128,13 @@ class T(unittest.TestCase):
         (self.game / "out.log").write_text("new"); switch.enable(self.a, self.mods)
         self.assertEqual({k: v for k, v in self.files().items() if k in ("out.log", "x.dat", "a.dll")}, {"out.log": "new", "x.dat": "old", "a.dll": "mod a"})
 
+    def test_shared_loader_folder(self):
+        loader = self.game / "Loader"; loader.mkdir(); (loader / "core.dll").write_text("core")
+        for m in self.mods: m["files"].append(str(loader))
+        switch.disable(self.a, self.mods); self.assertIn("core.dll", self.files())
+        switch.disable(self.b, self.mods); self.assertNotIn("core.dll", self.files())
+        switch.enable(self.a, self.mods); self.assertIn("core.dll", self.files())
+
     def test_delete(self):
         switch.delete(self.a, self.mods)
         self.assertEqual(self.files(), {"loader.dll": "loader", "b.dll": "mod b"})
