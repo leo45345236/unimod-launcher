@@ -19,9 +19,9 @@ class T(unittest.TestCase):
                 if kind == "img": self.assertTrue((HERE / "guide/images" / what[0]).is_file(), what[0])
 
     def test_buttons_in_the_guide_exist(self):
-        code = "".join((HERE / f).read_text("utf-8") for f in ("app.pyw", "views.py", "core.py", "library.py"))
+        code = "".join((HERE / f).read_text("utf-8") for f in ("app.pyw", "views.py", "core.py", "library.py", "community_view.py", "share_window.py", "github_view.py"))
         for name in ("Add a game that isn't listed", "Check again", "Undo last change", "What changed", "Not finished", "By game", "All mods",
-                     "Finish the setup", "Partly missing", "Not finished yet", "Continue in "):
+                     "Finish the setup", "Partly missing", "Not finished yet", "Continue", "Check the mod", "Upload", "My uploads", "Report"):
             self.assertIn(name, code)
 
 

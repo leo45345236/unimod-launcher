@@ -10,6 +10,9 @@ VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\{#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+; The app started at the end would inherit this rule, and then it and the AI could not use folders that were moved to another drive.
+; It protects installers with admin rights, which this one never has.
+RedirectionGuard=no
 MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

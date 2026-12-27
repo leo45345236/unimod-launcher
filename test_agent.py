@@ -45,6 +45,12 @@ class T(unittest.TestCase):
     def go(self, chat, text, fix=False):
         chat.start(text, fix); return chat.run(text, fix)
 
+    def test_answers_to_click(self):
+        f = agent.split_answers
+        self.assertEqual(f("Which key?\n\nANSWERS: F6 | Space twice | F6 |"), ("Which key?", ["F6", "Space twice"])); self.assertEqual(f("Q\n**ANSWERS: a | b**"), ("Q", ["a", "b"]))
+        for text in ("Done.", "ANSWERS: a | b", "ANSWERS: a\nmore text", ""): self.assertEqual(f(text), (text, []))
+        self.assertEqual(len(f("Q\nANSWERS: 1|2|3|4|5|6")[1]), 4)
+
     def test_change_question_undo(self):
         c = agent.Chat(self.mod)
         self.assertTrue(self.go(c, "EDIT")[0])

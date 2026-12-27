@@ -2,6 +2,7 @@
 import re, subprocess, sys
 from pathlib import Path
 
+sys.stdout.reconfigure(errors="replace")
 here = Path(__file__).resolve().parent
 jobs = []
 for t in sorted(here.glob("test_*.py")):

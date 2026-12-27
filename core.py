@@ -58,7 +58,7 @@ def find_games(steam=None):
     steam = steam or steam_dir()
     libs = [steam]
     vdf = steam / "steamapps/libraryfolders.vdf"
-    if vdf.exists():
+    if os.path.isfile(vdf):
         found = re.findall(r'"path"\s+"([^"]+)"', vdf.read_text("utf-8", "replace"))
         libs = [Path(p.replace("\\\\", "\\")) for p in found] or libs
     games = {}
@@ -67,13 +67,13 @@ def find_games(steam=None):
             t = acf.read_text("utf-8", "replace")
             f = {k: (re.search(rf'"{k}"\s+"([^"]*)"', t) or [0, ""])[1] for k in ("appid", "name", "installdir")}
             path = lib / "steamapps/common" / f["installdir"]
-            if f["appid"] and f["appid"] not in NOT_GAMES and path.is_dir():
+            if f["appid"] and f["appid"] not in NOT_GAMES and os.path.isdir(path):
                 games[f["appid"]] = {"name": f["name"], "appid": int(f["appid"]), "path": str(path)}
     norisk = HOME / "AppData/Roaming/norisk/NoRiskClientV3/data/profiles"
-    if norisk.is_dir():
+    if os.path.isdir(norisk):
         games["mc"] = {"name": "Minecraft", "appid": None, "path": str(norisk)}
     for g in added_games():
-        if Path(g["exe"]).is_file():
+        if os.path.isfile(g["exe"]):
             games[g["exe"]] = g
     return sorted(games.values(), key=lambda g: g["name"].lower())
 
@@ -81,7 +81,7 @@ def find_games(steam=None):
 def artwork(appid, steam=None):
     base = (steam or steam_dir()) / "appcache/librarycache" / str(appid)
     for name in ("header.jpg", "library_header.jpg"):
-        for p in (base.rglob(name) if appid and base.is_dir() else ()):
+        for p in (base.rglob(name) if appid and os.path.isdir(base) else ()):
             return p
     return None
 
@@ -93,18 +93,28 @@ def _json(path):
         return None
 
 
+def projects(root, name):
+    """The folders in root that have a file with this name. Folders that Windows doesn't let us look into are left out."""
+    try:
+        with os.scandir(root) as found:
+            folders = sorted(Path(d.path) for d in found)
+    except OSError:
+        return []
+    return [d for d in folders if os.path.isfile(d / name)]
+
+
 def load_mods():
     """The known mods, those requested from the app, and any other project with a MODLOG.md."""
     mods = _json(paths.DATA / "mods.json")
     mods = mods if isinstance(mods, list) else []
     known = {expand(m["folder"]).resolve() for m in mods}
-    for d in sorted(PROJECTS.glob("*/")):
+    for d in projects(PROJECTS, "modapp.json"):
         m = _json(d / "modapp.json")
         if isinstance(m, dict):
             mods.append({**m, "folder": str(d), "from_app": True})
             known.add(d.resolve())
     for root in ((HOME, HOME / "Desktop") if paths.settings().get("scan_home") else ()) + (PROJECTS,):
-        for log in root.glob("*/MODLOG.md"):
+        for log in (d / "MODLOG.md" for d in projects(root, "MODLOG.md")):
             if log.parent.resolve() not in known:
                 known.add(log.parent.resolve())
                 mods.append(from_modlog(log))
@@ -137,7 +147,7 @@ def status(mod):
     if mod.get("state") == "working":
         return "Not finished yet", "#d9a441"
     files = mod["files"]
-    there = sum(expand(f).exists() for f in files)
+    there = sum(os.path.exists(expand(f)) for f in files)
     if not files:
         return "Unknown", "#8a8f98"
     if there == len(files):
@@ -230,24 +240,6 @@ def set_ai(ai):
     paths.save_settings(ai=ai)
 
 
-def project_ai(folder):
-    """Who a mod from the Make a mod tab was started with."""
-    try:
-        ai = (Path(folder) / ".launcher-ai").read_text("utf-8").strip()
-    except OSError:
-        ai = ""
-    return ai if ai in list(AIS) else "claude"
-
-
-def window_command(ai, dirs=(), resume=False):
-    if resume:
-        return [ai_exe(ai), "--continue"]
-    # The user's text stays in the file, so nothing they type is ever parsed as a command line.
-    cmd = [ai_exe(ai), "Read REQUEST.md in this folder. It is my request. Please do it."]
-    # Grok refuses --add-dir; the game folders are named in REQUEST.md
-    return cmd + [x for d in dirs if ai == "claude" for x in ("--add-dir", d)]
-
-
 def clean_env():
     # PowerShell 7 hands this on, and then Windows PowerShell can't find its own commands. Without it each one uses its default.
     env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
@@ -256,12 +248,3 @@ def clean_env():
     if "CLAUDECODE" in env:  # the launcher itself was started from a Claude session
         env = {k: v for k, v in env.items() if not k.startswith("CLAUDE")}
     return env
-
-
-def start_window(folder, dirs=(), resume=False):
-    """Open Claude or Grok in its own window: the chosen one for a new mod, the same one as before to continue."""
-    ai = project_ai(folder) if resume else get_ai()
-    if not resume:
-        (Path(folder) / ".launcher-ai").write_text(ai, "utf-8")
-    return subprocess.Popen(window_command(ai, dirs, resume), cwd=folder, env=clean_env(),
-                            creationflags=subprocess.CREATE_NEW_CONSOLE)

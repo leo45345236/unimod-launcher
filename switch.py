@@ -78,6 +78,11 @@ def listed(mod):
     return found
 
 
+def needed(mod):
+    """Files that the mod can't work without but that are not its own, like a mod loader that was there before."""
+    return listed({"folder": mod["folder"], "files": mod["needs"]}) if isinstance(mod.get("needs"), list) else {}
+
+
 def others(mod, mods):
     me = norm(core.expand(mod["folder"]))
     return [m for m in mods if norm(core.expand(m["folder"])) != me]
@@ -85,7 +90,7 @@ def others(mod, mods):
 
 def used(mod, mods):
     """Files that other enabled mods need."""
-    return {p for m in others(mod, mods) if not is_disabled(m) for p in listed(m)}
+    return {p for m in others(mod, mods) if not is_disabled(m) for p in {**listed(m), **needed(m)}}
 
 
 def originals(mod, mods):
@@ -182,7 +187,7 @@ def disable(mod, mods):
     store = core.off_dir(mod["folder"])
     if store.exists():                       # only left if recover() could not finish
         raise Blocked("An earlier try is not cleaned up yet. Restart the launcher.")
-    state = {"status": "disabling", "title": mod["title"], "entries": [], "kept": keep}
+    state = {"status": "disabling", "title": mod["title"], "entries": [], "kept": keep + [p for n, p in needed(mod).items() if p not in keep]}
     name = "The files"
     try:
         for i, (p, backup) in enumerate(out):

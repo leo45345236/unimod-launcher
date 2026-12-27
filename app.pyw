@@ -1,8 +1,8 @@
-import ctypes, os, queue, sys, threading, webbrowser
+import ctypes, os, queue, sys, threading, time, webbrowser
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image
-import agent, core, icons, library, paths, switch, tray, updates, version, views
+import agent, community, community_view, core, github_view, icons, library, paths, share_window, switch, tray, updates, version, views
 
 BG, CARD, LINE, MUTED, ACCENT = "#12121b", "#1b1b29", "#2a2a3f", "#a0a0b8", "#6a45f5"
 LINE_HOVER, ACCENT_HOVER, TINT = "#393955", "#5a35e0", "#9d8bff"
@@ -29,6 +29,8 @@ class App(ctk.CTk):
         self.geometry("1120x760")
         self.minsize(1100, 560)
         self.chats, self.windows, self.cards, self.results, self.finished = {}, {}, {}, {}, queue.Queue()
+        self.sharing = {}       # the open Share windows
+        self.uploads = None
         self.missing, self.tutorial = {}, None      # {ai: what its setup still needs}
         self.jobs, self.switching, self.game = queue.Queue(), {}, None      # turning mods on and off
         colours = ctk.CTkImage(icons.bar(1600, 4), size=(1120, 4))
@@ -39,11 +41,16 @@ class App(ctk.CTk):
                                    segmented_button_selected_hover_color=ACCENT_HOVER)
         self.tabs.pack(fill="both", expand=True, padx=14, pady=(8, 14))
         self.build_mods(self.tabs.add("Library"))
+        self.community = community_view.Community(self.tabs.add("Community"), self, LOOK)
+        self.community.pack(fill="both", expand=True)
+        self.tabs.configure(command=lambda: self.tabs.get() == "Community" and self.community.first())
         self.build_new(self.tabs.add("Make a mod"))
         self.build_settings(self.tabs.add("Settings"))
         self.help = views.Help(self.tabs.add("Help"), self, LOOK)
         self.help.pack(fill="both", expand=True)
         self.protocol("WM_DELETE_WINDOW", self.close)
+        if any(m.get("community") for m in self.mods):          # was one of them taken off the list?
+            self.community.load()
         self.after(200, self.tick)
         self.after(300, self.recover)
         self.tray, self.hidden = None, []         # the icon next to the clock; the windows that come back with it
@@ -52,6 +59,8 @@ class App(ctk.CTk):
             threading.Thread(target=self.look_for_update, daemon=True).start()
         if not paths.settings().get("tutorial_done"):
             self.after(400, self.show_tutorial)
+        elif not paths.settings().get("upload_asked"):          # people who had the app before mods could be shared
+            self.after(400, self.ask_upload)
 
     # ---- Updates
     def look_for_update(self):                          # on a worker thread; tick() shows the result
@@ -68,6 +77,23 @@ class App(ctk.CTk):
             return self.tutorial.lift()
         self.tutorial = views.Tutorial(self, LOOK)
         set_icon(self.tutorial)
+
+    def ask_upload(self):
+        if not self.tutorial:
+            self.tutorial = views.ShareTutorial(self, LOOK, ask=True)
+            set_icon(self.tutorial)
+
+    def show_sharing(self):
+        if self.tutorial:
+            return self.tutorial.lift()
+        self.tutorial = views.ShareTutorial(self, LOOK)
+        set_icon(self.tutorial)
+
+    def show_uploads(self):
+        if self.uploads and self.uploads.winfo_exists():
+            return self.uploads.lift()
+        self.uploads = github_view.Uploads(self, LOOK)
+        set_icon(self.uploads)
 
     def setup_known(self, ai, missing):
         self.missing[ai] = missing
@@ -319,6 +345,7 @@ class App(ctk.CTk):
             key, problem = self.jobs.get()
             self.switching.pop(key, None)
             self.refresh()
+            self.community.show()
             if isinstance(problem, switch.Unknown):
                 self.offer_facts(key, problem)
             elif problem:
@@ -333,8 +360,9 @@ class App(ctk.CTk):
             return
         busy, (change, fix, line, toggle, delete, off) = self.chats[key].busy, self.cards[key]
         word = self.switching.get(key)
+        unfinished = self.chats[key].mod.get("state") == "working"
         fix.configure(text="Fixing…" if busy == "fix" else "Fix", state="disabled" if busy or off or word else "normal")
-        change.configure(text="Changing…" if busy == "change" else "Change", state="disabled" if off or word else "normal")
+        change.configure(text={"change": "Changing…", "make": "Making…"}.get(busy) or ("Continue" if unfinished else "Change"), state="disabled" if off or word else "normal")
         toggle.configure(text=word or ("Enable" if off else "Disable"), state="disabled" if busy or word else "normal")
         delete.configure(state="disabled" if busy or word else "normal")
         if key in self.results:
@@ -437,15 +465,22 @@ class App(ctk.CTk):
                 more.configure(text="Hide")
         more = self.button(row, "What changed", toggle, icon="list")
         more.pack(side="left", padx=(0, 8))
+        if label == "Installed" and not m.get("community"):
+            self.button(row, "Share", lambda: self.share(m, key), icon="send").pack(side="left", padx=(0, 8))
         folder = core.expand(m["folder"])
         notes = folder / m.get("notes", "MODLOG.md")
-        if notes.is_file():
+        if os.path.isfile(notes):
             self.button(row, "Notes", lambda: self.show_notes(m["title"], notes), icon="notes").pack(side="left", padx=(0, 8))
-        if folder.is_dir():
+        if os.path.isdir(folder):
             self.button(row, "Folder", lambda: os.startfile(folder), icon="folder").pack(side="left", padx=(0, 8))
-        if m.get("from_app"):
-            self.button(row, "Continue in " + core.AIS[core.project_ai(folder)], lambda: self.safely(lambda: core.start_window(folder, resume=True)),
-                        icon="chat").pack(side="left")
+
+    def share(self, m, key):
+        if self.chats[key].busy or key in self.switching:
+            return messagebox.showinfo("Please wait", "This mod is being changed right now. Try again when that is done.")
+        if key in self.sharing:
+            return self.sharing[key].lift()
+        self.sharing[key] = share_window.ShareWindow(self, m, key, LOOK)
+        set_icon(self.sharing[key])
 
     def text(self, parent, text, colour="#e4e6ea", wrap=640):
         ctk.CTkLabel(parent, text=text, text_color=colour, wraplength=wrap, justify="left", anchor="w").pack(fill="x")
@@ -457,7 +492,7 @@ class App(ctk.CTk):
             self.text(box, "\nFiles", MUTED)
         for f in m["files"]:
             p = core.expand(f)
-            ok = p.exists()
+            ok = os.path.exists(p)
             self.text(box, ("✓  " if ok else "✗  missing:  ") + str(p), "#7fc796" if ok else "#d9605a", wrap=900)
 
     def show_notes(self, title, path):
@@ -551,6 +586,12 @@ class App(ctk.CTk):
         more = ctk.CTkFrame(tab, fg_color="transparent")
         more.pack(fill="x", pady=8, padx=6)
         self.button(more, "Show the tutorial again", self.show_tutorial, icon="play").pack(side="left")
+        self.button(more, "How to share a mod", self.show_sharing, icon="send").pack(side="left", padx=(8, 0))
+        if github_view.github.available():
+            git = ctk.CTkFrame(tab, fg_color="transparent")
+            git.pack(fill="x", pady=8, padx=6, before=more)
+            ctk.CTkLabel(git, text="GitHub, for sharing your mods", font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=16)
+            github_view.ConnectBox(git, self, LOOK).pack(fill="x", pady=(6, 0))
         look = ctk.CTkSwitch(more, text="Tell me about new versions", progress_color=ACCENT,
                              command=lambda: self.safely(lambda: paths.save_settings(check_updates=bool(look.get()))))
         if paths.settings().get("check_updates", True):
@@ -593,7 +634,7 @@ class App(ctk.CTk):
         else:
             self.target.grid_forget()
             self.picked.configure(text="Game: " + names[0] if names else "Tick one or more games, then type what you want below.")
-        self.hint.configure(text=core.AIS[core.get_ai()] + " opens in its own window. Answer its questions there.")
+        self.hint.configure(text=core.AIS[core.get_ai()] + " works in a chat here in the app. Answer its questions there.")
         if self.missing.get(core.get_ai()):
             self.hint.configure(text="Something is still missing before mods can be made. Your text stays here.")
             self.go.configure(text="Finish the setup", state="normal", command=lambda: self.tabs.set("Settings"))
@@ -607,15 +648,19 @@ class App(ctk.CTk):
         target = names.index(self.target.get()) if len(games) > 1 else 0
 
         def start():
-            folder = core.new_project(games, text, target=target)
-            core.start_window(folder, [g["path"] for g in games])
+            self.folder = core.new_project(games, text, target=target)
         if not self.safely(start):
             return self.refresh()
+        self.refresh()
+        mod = next(m for m in self.mods if core.expand(m["folder"]) == self.folder)
+        key, _ = self.chat(mod)
+        self.ask(key, agent.MAKE)
+        self.open_chat(key)
         self.wish.delete("1.0", "end")
         for _, c in self.checks:
             c.deselect()
         self.update_new()
-        self.hint.configure(text="Started. The new mod is now in your Library.")
+        self.hint.configure(text="Started. The chat shows what is happening. You find the mod in your Library.")
         self.refresh()
 
 
@@ -626,7 +671,7 @@ class ChatWindow(ctk.CTkToplevel):
     def __init__(self, app, key):
         super().__init__(app, fg_color=BG)
         self.app, self.key, self.chat = app, key, app.chats[key]
-        self.title("Change: " + self.chat.mod["title"])
+        self.title(("Make: " if self.chat.unfinished() else "Change: ") + self.chat.mod["title"])
         set_icon(self)
         self.geometry("720x620")
         self.minsize(480, 360)
@@ -640,11 +685,12 @@ class ChatWindow(ctk.CTkToplevel):
         self.status.grid(row=1, column=0, sticky="ew", padx=16)
         self.undo = app.button(self, "Undo last change", self.undo_last, icon="undo")
         self.undo.grid(row=1, column=1, padx=12)
+        self.answers = ctk.CTkFrame(self, fg_color="transparent")
         self.entry = ctk.CTkTextbox(self, height=76, wrap="word", fg_color=CARD, font=("Segoe UI", 14))
-        self.entry.grid(row=2, column=0, sticky="ew", padx=(12, 0), pady=12)
+        self.entry.grid(row=3, column=0, sticky="ew", padx=(12, 0), pady=12)
         self.entry.bind("<Return>", self.enter)
         self.send = app.button(self, "Send", self.press, main=True, icon="send")
-        self.send.grid(row=2, column=1, padx=12, pady=12, sticky="ew")
+        self.send.grid(row=3, column=1, padx=12, pady=12, sticky="ew")
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.draw()
         self.after(150, lambda: (self.lift(), self.entry.focus()))
@@ -660,10 +706,20 @@ class ChatWindow(ctk.CTkToplevel):
         self.send.configure(text="Stop" if self.chat.busy else "Send",
                             image=picture("stop" if self.chat.busy else "send", white=True))
         self.undo.configure(state="normal" if self.chat.can_undo() else "disabled")
+        for w in self.answers.winfo_children():
+            w.destroy()
+        given = [] if self.chat.busy else self.chat.state.get("answers") or []
+        for i, a in enumerate(given):            # what the AI suggests as an answer to its question
+            b = self.app.button(self.answers, a, lambda a=a: self.app.ask(self.key, a))
+            b.grid(row=i // 2, column=i % 2, padx=(0, 8), pady=3, sticky="w")
+        self.answers.grid(row=2, column=0, columnspan=2, sticky="w", padx=12, pady=(4, 0)) if given else self.answers.grid_forget()
         self.show_status()
 
     def show_status(self):
-        self.status.configure(text=self.chat.status + "…" if self.chat.busy else
+        minutes = int((time.time() - self.chat.since) // 60)
+        self.status.configure(text=self.chat.status + "…" + (f"  ({minutes} min)" if minutes else "") if self.chat.busy else
+                              "Click an answer, or type your own." if self.chat.state.get("answers") else
+                              "Not finished yet. Answer, or press Send with an empty box to go on." if self.chat.unfinished() else
                               f"Enter sends to {core.AIS[core.get_ai()]}.")
 
     def enter(self, event):
@@ -677,7 +733,7 @@ class ChatWindow(ctk.CTkToplevel):
         if self.chat.busy:
             self.chat.stop()
             return self.show_status()
-        text = self.entry.get("1.0", "end").strip()
+        text = self.entry.get("1.0", "end").strip() or (agent.GO_ON if self.chat.unfinished() else "")
         if text and self.app.ask(self.key, text):
             self.entry.delete("1.0", "end")
 

@@ -29,7 +29,9 @@ FFmpeg is optional. Some mods use AI-made pictures or sounds from a service call
 1. Open Make a mod and tick your game. If it isn't listed, click Add a game that isn't listed and choose the program that starts it.
 2. Describe what you want. Say what it does, how it looks and which key starts it.
 3. If you ticked two games, choose which one gets modded. The other one is only used for ideas or content.
-4. Click Let Claude do it, or Let Grok Build do it. The AI opens in its own window. Answer its questions there.
+4. Click Let Claude do it, or Let Grok Build do it. A chat opens in the app. If the AI needs to know something, it asks there. Click one of its suggestions or type your own answer, and it goes on. You can close the chat, the work goes on.
+
+If the work stops before the mod is finished, press Continue on the mod in the Library.
 
 Start small. One weapon, one creature or one new rule works better than a whole new game. Big ideas can take hours and use a lot of your AI limit, and not every game can be modded.
 
@@ -56,6 +58,40 @@ What changed shows what the mod does to your game and lists its files.
 
 The app saves a copy of the mod's files before every job. It does not save your game saves, so keep your own copy of saves you care about.
 
+## Mods from other people
+
+The Community tab shows mods that other people made with this app. Search for one, or show only games you have, and click Install.
+
+![Mods from other people](community.png)
+
+- Before anything changes, you see who made the mod, which files it adds, and whether it needs a mod loader.
+- Your AI can check the mod first. That uses a little of your limit.
+- Existing files are never replaced. If something is in the way, nothing is installed.
+- After that it is a normal mod in your Library. You can disable, change or delete it. New versions show up as an Update button in the Community tab.
+
+Every mod is checked by a program and approved by a person. Even so, nobody can promise that a mod is safe. If something is wrong with one, click Report. If a mod is taken off the list, the app tells you when you have it installed.
+
+## Share your mod
+
+You need a finished, installed mod for a Steam game that uses BepInEx or MelonLoader, and a free GitHub account.
+
+1. Press Share on the mod in your Library, choose what others may do with it, and click Check the mod.
+2. The app packs the mod and looks for private things: your names, e-mail addresses, folders on your PC, Steam numbers, passwords and keys, and hidden notes in pictures. If it finds some, nothing can be uploaded until they are out. Your AI can do that.
+3. Your AI reads the mod, looks for private things too, and tells you what the mod does. Then you see all of the text that would become public. Read it, and tick the box only if nothing in it is private.
+4. Click Upload. The first time, the app helps you connect GitHub: it shows a code, you paste it on the GitHub page and confirm.
+
+A program checks the mod. Then a person approves it or not. To send an update, change the mod and press Share again.
+
+In the Community tab, My uploads shows how far your mods are. Delete takes a mod off the list. People who already have it keep their copy, and GitHub keeps the old entry.
+
+The connection to GitHub is only for uploading and deleting your mods. The app never sees your password. What you share is public: the mod, its source code and your GitHub name. You can disconnect in Settings.
+
+Mods over about 900 KB can't be sent from the app. It then shows you how to send them on the GitHub website.
+
+These checks find a lot, but no check finds everything. Nobody checks what can be seen in your pictures or heard in your sounds. What was public once may have been copied, even if you delete it.
+
+Share only what you made yourself. Mods that change the game's own files, and things taken from a game or from someone else, can't be shared.
+
 ## Disable and delete
 
 - Disable takes the mod out of the game and keeps its files safe. Enable puts it back.
@@ -69,7 +105,8 @@ Sometimes the app doesn't know yet which files belong to the game itself. It the
 
 - Play modded games offline or in private matches. Online games can ban you, even for harmless mods.
 - Don't use this app to cheat against other people or to get around anti-cheat.
-- The AI works on the real files on your PC. Read what it asks before you say yes.
+- The AI works on the real files on your PC, by itself. Only ask for things you really want.
+- Mods from the Community tab are programs made by strangers. Install only what you trust.
 - Only mod games you own, and don't share a game's own files.
 
 ## When something goes wrong

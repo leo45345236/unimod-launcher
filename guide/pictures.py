@@ -6,16 +6,22 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-import agent, core, paths, setup_ai
+import agent, community, core, github, paths, setup_ai
 
 demo = Path(tempfile.mkdtemp())
 paths.DATA, core.PROJECTS, core.HOME = demo / "data", demo / "mods", demo
-GAMES = [{"name": n, "appid": None, "path": str(demo / n)} for n in ("Castle Quest", "Deep Sea Diner", "Robot Rally", "Space Farm", "Tiny Trains")]
+GAMES = [{"name": n, "appid": i, "path": str(demo / n)} for i, n in enumerate(("Castle Quest", "Deep Sea Diner", "Robot Rally", "Space Farm", "Tiny Trains"), 1)]
 core.find_games = lambda *a: GAMES
 MODS = (("Firework crossbow", "Castle Quest", "A crossbow that shoots colourful fireworks.", "Open the chest next to the gate. Hold R to change the colour.", "done"),
         ("Low gravity", "Space Farm", "Everything floats, even the cows.", "Press G to turn it on and off.", "done"),
         ("Dragon pet", "Castle Quest", "A small dragon that follows you around.", "", "working"))
 paths.save_settings(tutorial_done=True)
+github.name = lambda: ""
+SHARED = (("Rainbow trains", "Tiny Trains", "Every train gets its own colour.", "trainfan", 3), ("Double jump", "Castle Quest", "Press jump again in the air.", "pixelfox", 1),
+          ("Night kitchen", "Deep Sea Diner", "The diner is open at night, with lanterns.", "moonbaker", 2))
+community.fetch = lambda: ([{"id": t.lower().replace(" ", "-"), "title": t, "summary": s, "how": "", "version": v, "owner": o, "approved": "2026-12-22", "license": "MIT",
+                            "game": {"name": g, "appid": next(x["appid"] for x in GAMES if x["name"] == g)}, "loader": {"name": "MelonLoader", "version": "0.7.3.0"}, "files": [], "hints": [], "sha256": ""}
+                           for t, g, s, o, v in SHARED], {})
 for i, (title, game, summary, how, state) in enumerate(MODS):
     folder, file = demo / "mods" / title, demo / game / f"{i}.dll"
     folder.mkdir(parents=True); file.parent.mkdir(exist_ok=True); file.write_text("x")
@@ -64,6 +70,7 @@ ns = runpy.run_path(str(HERE.parent / "app.pyw"), run_name="pictures")
 app = ns["App"](); hide(app, "1120x760")
 picture(app, "library", 1.5)
 app.make_for("Castle Quest"); app.missing = {}; app.idea("A crossbow that shoots fireworks. Hold R to change the colour."); picture(app, "make")
+app.tabs.set("Community"); app.community.first(); picture(app, "community", 2.5)
 app.tabs.set("Settings"); picture(app, "setup")
 app.tabs.set("Help"); picture(app, "help")
 mod = next(m for m in app.mods if m["title"] == "Low gravity"); key, chat = app.chat(mod)

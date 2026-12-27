@@ -1,7 +1,7 @@
 """The setup list and the tutorial."""
 import threading
 import customtkinter as ctk
-import core, help_text, paths, setup_ai
+import core, github, github_view, help_text, paths, setup_ai
 
 IDEAS = ("Add a new weapon that shoots fireworks", "Make everything low gravity, with a key to turn it on and off",
          "Give me a small pet that follows me around", "Make the night darker and add a flashlight")
@@ -133,15 +133,16 @@ class Help(ctk.CTkFrame):
         self.text.configure(state="disabled")
 
 
-class Tutorial(ctk.CTkToplevel):
+class Steps(ctk.CTkToplevel):
+    """A window with a few pages. The pages are methods of the class below it."""
     def __init__(self, app, look):
         super().__init__(app, fg_color=look["BG"])
         self.app, self.look, self.step = app, look, 0
-        self.title("Welcome")
+        self.title(self.TITLE)
         self.geometry("860x600")
         self.minsize(820, 560)
         self.transient(app)
-        self.pages = (self.welcome, self.games, self.connect, self.first)
+        self.pages = self.make_pages()
         bottom = ctk.CTkFrame(self, fg_color="transparent")
         bottom.pack(side="bottom", fill="x", padx=24, pady=18)
         app.button(bottom, "Skip", self.finish).pack(side="left")
@@ -173,14 +174,26 @@ class Tutorial(ctk.CTkToplevel):
         for line in lines:
             ctk.CTkLabel(self.body, text=line, font=("Segoe UI", 15), wraplength=760, justify="left", anchor="w").pack(fill="x", pady=4)
 
+    def finish(self):
+        self.app.tutorial = None
+        self.destroy()
+
+
+class Tutorial(Steps):
+    TITLE = "Welcome"
+
+    def make_pages(self):
+        return self.welcome, self.games, self.connect, self.first
+
     def welcome(self):
         self.say("Welcome to Unimod Launcher", "Type what you want in your game, and an AI builds the mod for you.",
                  "•  Library: all your mods. Play, change, fix, disable or delete them.",
-                 "•  Make a mod: pick a game, describe your idea.",
+                 "•  Community: mods from other people.",
+                 "•  Make a mod: pick a game, describe your idea, and answer the AI's questions in the chat.",
                  "•  Change and Fix: chat with the AI about a mod. You can undo its last change.",
                  "Please keep in mind: play modded games offline or in private matches, because online games can ban you. "
-                 "Mods can break a game or a save, so keep a copy of saves you care about. The AI works on your real files, so "
-                 "read what it asks before you say yes.")
+                 "Mods can break a game or a save, so keep a copy of saves you care about. The AI works on your real files "
+                 "by itself, so only ask for things you really want.")
         ctk.CTkLabel(self.body, text="Unofficial app, made with universal-modder.", text_color=self.look["MUTED"], anchor="w").pack(fill="x", pady=(14, 0))
 
     def games(self):
@@ -220,5 +233,68 @@ class Tutorial(ctk.CTkToplevel):
 
     def finish(self):
         paths.save_settings(tutorial_done=True)
-        self.app.tutorial = None
-        self.destroy()
+        super().finish()
+        if not paths.settings().get("upload_asked"):
+            self.app.after(500, self.app.ask_upload)
+
+
+class ShareTutorial(Steps):
+    """How to put a mod online. With ask=True it first asks whether the user wants to do that at all."""
+    TITLE = "Share your mods"
+
+    def __init__(self, app, look, ask=False):
+        self.asking = ask
+        super().__init__(app, look)
+
+    def make_pages(self):
+        return ((self.question,) if self.asking else ()) + ((self.connect,) if github.available() else ()) + (self.finished, self.check, self.send, self.after_that)
+
+    def question(self):
+        self.say("Do you want to make mods and upload them?", "Then a short tutorial shows you how to share a mod with other people. It takes about a minute.")
+        row = ctk.CTkFrame(self.body, fg_color="transparent")
+        row.pack(anchor="w", pady=16)
+        self.app.button(row, "Yes, show me", lambda: self.go(1), main=True).pack(side="left")
+        self.app.button(row, "No, not now", self.no).pack(side="left", padx=10)
+
+    def no(self):
+        for w in self.body.winfo_children():
+            w.destroy()
+        self.pages, self.step = (self.later,), 0
+        self.go(0)
+
+    def later(self):
+        self.say("All right", "You can read all of this at any time in the Help tab, under “Share your mod”.",
+                 "Mods from other people are in the Community tab.")
+
+    def connect(self):
+        self.say("Connect GitHub", "This is needed once, so that you can upload mods with one click. You can also do it later.")
+        github_view.ConnectBox(self.body, self.app, self.look).pack(fill="x", pady=(10, 0))
+
+    def finished(self):
+        self.say("1. Finish your mod", "Make a mod in the Make a mod tab and try it in the game. Only share it when you like how it works.",
+                 "•  For now you can share mods for Steam games that use BepInEx or MelonLoader. The AI usually picks one of them if it fits the game.",
+                 "•  Mods that change the game's own files can't be shared, because those files belong to the game's makers.",
+                 "•  Share only what you made yourself. No pictures, sounds or models taken from a game or from someone else.")
+
+    def check(self):
+        self.say("2. Press Share", "In the Library, every finished mod of yours has a Share button. It opens a window that does the work:",
+                 "•  You choose what others may do with your mod.",
+                 "•  The launcher packs the mod and looks for private things, like your Windows name. If it finds some, your AI can take them out.",
+                 "•  Your AI reads the mod and says what it does. This uses a little of your limit.",
+                 "•  You see everything that would become public. Nothing is online yet.")
+
+    def send(self):
+        self.say("3. Press Upload", "The mods are kept on GitHub, a free website. Your name there is shown with your mod.",
+                 "•  If GitHub isn't connected yet, the app helps you with that first.",
+                 "•  Very large mods can't be sent from the app. Then it shows you step by step how to send the mod on the website.")
+
+    def after_that(self):
+        self.say("4. What happens then", "A program checks your mod. That takes a few minutes. If something is wrong, it tells you what.",
+                 "Then a person looks at it. Once it is approved, everyone finds it in the Community tab.",
+                 "•  Update: change your mod, then press Share again. Updates are checked the same way.",
+                 "•  In the Community tab, My uploads shows how far your mods are. You can delete them there too.",
+                 "You can read all of this again in the Help tab.")
+
+    def finish(self):
+        paths.save_settings(upload_asked=True)
+        super().finish()

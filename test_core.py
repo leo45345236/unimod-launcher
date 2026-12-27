@@ -1,4 +1,4 @@
-import json, tempfile, unittest
+import json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 import core, paths
@@ -19,13 +19,18 @@ class T(unittest.TestCase):
             mine = [m for m in core.load_mods() if m["folder"] == str(a)]
             self.assertEqual(len(mine), 1)
             self.assertEqual(core.status(mine[0])[0], "Not finished yet")
-            for ai in core.AIS:
-                self.assertNotIn("bombs", " ".join(core.window_command(ai, ["G:/x"])))
 
-    def test_continue_uses_the_one_that_started(self):
-        with mock.patch.object(paths, "DATA", self.d), mock.patch("subprocess.Popen") as run:
-            core.set_ai("grok"); core.start_window(self.d); core.set_ai("claude"); core.start_window(self.d, resume=True)
-            self.assertTrue(all("grok" in c.args[0][0] for c in run.call_args_list))
+    def test_folder_that_windows_blocks(self):
+        """Programs started by an installer may not follow folders that point somewhere else (WinError 448)."""
+        for n in ("mods/a", "mods/c", "elsewhere"): (self.d / n).mkdir(parents=True); (self.d / n / "MODLOG.md").write_text("# " + n[-1])
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(self.d / "mods/b"), str(self.d / "elsewhere")], check=True, capture_output=True)
+        code = ("import ctypes, sys; from pathlib import Path; import core, paths; flags = ctypes.c_uint32(1); d = Path(sys.argv[1])\n"
+                "paths.DATA, core.PROJECTS = d / 'data', d / 'mods'; before = len(core.load_mods())\n"
+                "assert ctypes.windll.kernel32.SetProcessMitigationPolicy(16, ctypes.byref(flags), 4)\n"
+                "try: (d / 'mods/b/MODLOG.md').is_file(); print('no rule')\n"
+                "except OSError: print(before, len(core.load_mods()))")
+        out = subprocess.run([sys.executable, "-c", code, str(self.d)], cwd=Path(core.__file__).parent, capture_output=True, text=True)
+        self.assertEqual(out.stdout.strip(), "3 2", out.stderr)
 
     def test_broken_manifest_does_not_crash(self):
         for i, s in enumerate(["{oops", "[]", '{"title":null,"files":"x","play":null}']):
