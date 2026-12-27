@@ -2,7 +2,7 @@
 import queue, threading, urllib.parse, webbrowser
 from tkinter import messagebox
 import customtkinter as ctk
-import community, core, github, github_view, package, paths, review, switch, version
+import community, core, github, github_view, package, paths, picture, review, switch, version
 
 WARNING = ("Mods are programs. This one was checked by a program and approved by a person, but nobody can promise that it is safe. "
            "Install it only if you trust it.")
@@ -29,10 +29,10 @@ class Community(ctk.CTkFrame):
         self.mods, self.pulled, self.problem, self.loading, self.asked, self.waiting = [], {}, "", False, False, None
         bar = ctk.CTkFrame(self, fg_color="transparent")
         bar.pack(fill="x", pady=(4, 6))
-        self.find = ctk.CTkEntry(bar, placeholder_text="Search", width=240, height=34, fg_color=look["CARD"], border_color=look["LINE"], border_width=1)
+        self.find = ctk.CTkEntry(bar, placeholder_text="Search", width=200, height=34, fg_color=look["CARD"], border_color=look["LINE"], border_width=1)
         self.find.pack(side="left", padx=(6, 10))
         self.find.bind("<KeyRelease>", lambda e: self.soon())
-        self.game = ctk.CTkOptionMenu(bar, values=["All games"], width=220, height=34, fg_color=look["LINE"], button_color=look["LINE"], command=lambda _: self.show())
+        self.game = ctk.CTkOptionMenu(bar, values=["All games"], width=190, height=34, fg_color=look["LINE"], button_color=look["LINE"], command=lambda _: self.show())
         self.game.pack(side="left", padx=(0, 10))
         self.mine = ctk.CTkSwitch(bar, text="Only games I have", progress_color=look["ACCENT"], command=self.show)
         self.mine.pack(side="left")
@@ -40,6 +40,8 @@ class Community(ctk.CTkFrame):
         app.button(bar, "Share a mod", self.how_to_share, icon="send").pack(side="right")
         if github.available():
             app.button(bar, "My uploads", self.my_uploads).pack(side="right", padx=(0, 8))
+        self.owner = app.button(bar, "Waiting for you", app.show_waiting, main=True)       # packed for the owner only
+        self.pictures, self.slots, self.wanted, self.arrived = {}, {}, set(), queue.Queue()     # by SHA-256
         self.list = ctk.CTkScrollableFrame(self, fg_color="transparent")
         self.list.pack(fill="both", expand=True)
         self.after(200, self.tick)
@@ -48,6 +50,7 @@ class Community(ctk.CTkFrame):
         """The list is only loaded once someone wants to see it."""
         if not self.asked:
             self.load()
+        self.app.look_for_waiting()
 
     def load(self):
         if self.loading:
@@ -63,6 +66,7 @@ class Community(ctk.CTkFrame):
         threading.Thread(target=work, daemon=True).start()
 
     def tick(self):
+        self.after(200, self.tick)              # first, so that one error can't stop it for good
         if not self.news.empty():
             news, self.loading = self.news.get(), False
             if isinstance(news, Exception):
@@ -75,7 +79,27 @@ class Community(ctk.CTkFrame):
                     self.game.set("All games")
             self.show()
             self.warn()
-        self.after(200, self.tick)
+        while not self.arrived.empty():
+            sha, image = self.arrived.get()
+            self.pictures[sha] = image and ctk.CTkImage(picture.fill(image, (460, 258)), size=(230, 129))
+            self.put_picture(sha)
+
+    def put_picture(self, sha):
+        for slot in [s for s in self.slots.get(sha, ()) if self.pictures.get(sha) and s.winfo_exists()]:
+            slot.configure(image=self.pictures[sha], text="", width=230, height=129, corner_radius=0, fg_color="transparent")
+
+    def load_pictures(self, mods):
+        mods = [m for m in mods if m["picture"] not in self.wanted]
+        self.wanted |= {m["picture"] for m in mods}
+
+        def work():
+            for m in mods:
+                try:
+                    self.arrived.put((m["picture"], community.picture_of(m)))
+                except (community.Offline, OSError):
+                    self.wanted.discard(m["picture"])           # Refresh tries it again
+        if mods:
+            threading.Thread(target=work, daemon=True).start()
 
     def soon(self):
         if self.waiting:
@@ -97,8 +121,10 @@ class Community(ctk.CTkFrame):
         text = "Loading the list…" if self.loading and not self.mods else self.problem or ("" if found else "No mods match." if self.mods else "No mods here yet. Be the first to share one.")
         if text:
             ctk.CTkLabel(self.list, text=text, text_color=self.look["MUTED"], font=("Segoe UI", 16), wraplength=700).pack(pady=(60 if not found else 10, 10))
+        self.slots = {}
         for m in found[:self.SHOWN]:
             self.card(m, m["game"]["appid"] in games)
+        self.load_pictures([m for m in found[:self.SHOWN] if isinstance(m.get("picture"), str)])
         if len(found) > self.SHOWN:
             ctk.CTkLabel(self.list, text=f"{len(found) - self.SHOWN} more. Search to find them.", text_color=self.look["MUTED"]).pack(pady=8)
 
@@ -106,7 +132,11 @@ class Community(ctk.CTkFrame):
         card = ctk.CTkFrame(self.list, fg_color=self.look["CARD"], corner_radius=14)
         card.pack(fill="x", pady=6, padx=(0, 6))
         card.grid_columnconfigure(1, weight=1)
-        self.app.art(card, m["game"]["name"], m["game"]["appid"]).grid(row=0, column=0, padx=14, pady=14, sticky="n")
+        art = self.app.art(card, m["game"]["name"], m["game"]["appid"])
+        art.grid(row=0, column=0, padx=14, pady=14, sticky="n")
+        if isinstance(m.get("picture"), str):
+            self.slots.setdefault(m["picture"], []).append(art)          # two mods can have the same picture
+            self.put_picture(m["picture"])
         body = ctk.CTkFrame(card, fg_color="transparent")
         body.grid(row=0, column=1, sticky="nsew", pady=12, padx=(0, 14))
         ctk.CTkLabel(body, text=m["title"], font=("Segoe UI", 18, "bold"), anchor="w").pack(fill="x")

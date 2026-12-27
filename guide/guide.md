@@ -28,8 +28,14 @@ FFmpeg is optional. Some mods use AI-made pictures or sounds from a service call
 
 1. Open Make a mod and tick your game. If it isn't listed, click Add a game that isn't listed and choose the program that starts it.
 2. Describe what you want. Say what it does, how it looks and which key starts it.
-3. If you ticked two games, choose which one gets modded. The other one is only used for ideas or content.
+3. If you ticked two games, choose which one gets modded. The other one is only used for ideas or content, and is never changed. A mod with models, pictures or maps from another game is only for you: it stays on your PC and can't be shared. The AI may also decide not to copy something and offer to make its own version.
 4. Click Let Claude do it, or Let Grok Build do it. A chat opens in the app. If the AI needs to know something, it asks there. Click one of its suggestions or type your own answer, and it goes on. You can close the chat, the work goes on.
+
+In Settings, under About your games, you can confirm that you bought your games and that their files may be changed. The app also asks you once, before your first mod with two games. The AI then reads this before every job. It still decides by itself what it does.
+
+Under Teach your AI, in Settings, you can write what your AI should know in every job. After each mod it also writes down what worked, and reads that next time. What it learned shows these notes, Forget it removes them. They stay on your PC.
+
+If you do something else meanwhile, Windows shows a small message when your AI is done or has a question. Click it to open the chat.
 
 If the work stops before the mod is finished, press Continue on the mod in the Library.
 
@@ -46,14 +52,14 @@ All mods shows every mod on your PC. By game shows your games; click one to see 
 - Not finished yet: the AI hasn't marked the mod as done.
 - Disabled: you turned the mod off.
 
-What changed shows what the mod does to your game and lists its files.
+The "…" button holds the rest: Fix, What changed, Share, the notes, the folder and Delete. What changed shows what the mod does to your game and lists its files.
 
 ## Change, Fix and Undo
 
 ![A chat about a mod](chat.png)
 
 - Change opens a chat about the mod. Ask for something like "make it faster" or "use another key".
-- Fix lets the AI look for the error by itself and repair it. Use it when a mod stops working.
+- Fix, under "…", lets the AI look for the error by itself and repair it. Use it when a mod stops working.
 - Undo last change, in the chat window, puts the mod's files back as they were before the last change.
 
 The app saves a copy of the mod's files before every job. It does not save your game saves, so keep your own copy of saves you care about.
@@ -75,12 +81,12 @@ Every mod is checked by a program and approved by a person. Even so, nobody can 
 
 You need a finished, installed mod for a Steam game that uses BepInEx or MelonLoader, and a free GitHub account.
 
-1. Press Share on the mod in your Library, choose what others may do with it, and click Check the mod.
+1. Click "…" on the mod in your Library, then Share. Choose what others may do with it, add a picture if you like, and click Check the mod.
 2. The app packs the mod and looks for private things: your names, e-mail addresses, folders on your PC, Steam numbers, passwords and keys, and hidden notes in pictures. If it finds some, nothing can be uploaded until they are out. Your AI can do that.
 3. Your AI reads the mod, looks for private things too, and tells you what the mod does. Then you see all of the text that would become public. Read it, and tick the box only if nothing in it is private.
 4. Click Upload. The first time, the app helps you connect GitHub: it shows a code, you paste it on the GitHub page and confirm.
 
-A program checks the mod. Then a person approves it or not. To send an update, change the mod and press Share again.
+A program checks the mod. Then a person approves it or not. To send an update, change the mod and choose Share again.
 
 In the Community tab, My uploads shows how far your mods are. Delete takes a mod off the list. People who already have it keep their copy, and GitHub keeps the old entry.
 
@@ -88,14 +94,14 @@ The connection to GitHub is only for uploading and deleting your mods. The app n
 
 Mods over about 900 KB can't be sent from the app. It then shows you how to send them on the GitHub website.
 
-These checks find a lot, but no check finds everything. Nobody checks what can be seen in your pictures or heard in your sounds. What was public once may have been copied, even if you delete it.
+These checks find a lot, but no check finds everything. Nobody checks what can be heard in your sounds. The app draws your picture anew, so hidden details like the place are gone, and your AI looks at it. Still, click it and look at it yourself: names, chats and other windows can be seen by everyone. What was public once may have been copied, even if you delete it.
 
 Share only what you made yourself. Mods that change the game's own files, and things taken from a game or from someone else, can't be shared.
 
 ## Disable and delete
 
 - Disable takes the mod out of the game and keeps its files safe. Enable puts it back.
-- Delete takes the mod out of the game and moves its files to the Recycle Bin. The project folder stays unless you tick the box.
+- Delete, under "…", takes the mod out of the game and moves its files to the Recycle Bin. The project folder stays unless you tick the box.
 
 Files that another active mod needs stay in the game. Close the game first; the app never closes it for you. A save made with a mod may not load without it.
 

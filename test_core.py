@@ -1,7 +1,7 @@
-import json, subprocess, sys, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
-import core, paths
+import core, library, paths
 
 G = [{"name": "Teardown", "appid": 1167630, "path": "G:/x"}, {"name": "Minecraft", "appid": None, "path": "C:/y"}]
 
@@ -38,6 +38,27 @@ class T(unittest.TestCase):
         with mock.patch.object(core, "PROJECTS", self.d):
             for m in core.load_mods(): core.status(m)
 
+    def test_odd_facts_from_an_ai(self):
+        (self.d / "x").mkdir(); (self.d / "x/modapp.json").write_text(json.dumps({"title": 5, "games": [{"name": "G"}, "Real", None], "files": [None, 3, "C:/a.dll"], "play": ["Play", {"label": "P"}, {"steam": 1}],
+            "notes": None, "target": ["G"], "originals": "none", "community": "yes", "changes": [1]}))
+        with mock.patch.object(core, "PROJECTS", self.d), mock.patch.object(paths, "DATA", self.d / "data"):
+            (self.d / "data").mkdir(); (self.d / "data/mods.json").write_text('["x", {"title": "no folder"}]'); m, = core.load_mods()
+        self.assertEqual((m["games"], m["files"], m["play"], m["notes"], m["target"]), (["Real"], ["C:/a.dll"], [{"steam": 1}], "MODLOG.md", None)); self.assertNotIn("originals", m); self.assertNotIn("community", m)
+        library.by_game([m], []); self.assertEqual(library.search([m], "real"), [m])
+
+    def test_same_mod_again_after_deleting_it(self):
+        with mock.patch.object(core, "PROJECTS", self.d / "mods"), mock.patch.object(paths, "DATA", self.d / "data"):
+            a = core.new_project(G, "low gravity"); shutil.rmtree(a); paths.save_settings(removed=[os.path.normcase(os.path.abspath(a))])
+            b = core.new_project(G, "low gravity"); self.assertNotEqual(a, b); self.assertEqual([m["folder"] for m in core.load_mods()], [str(b)])
+            core.chat_dir(b).mkdir(parents=True); shutil.rmtree(b); self.assertNotIn(core.new_project(G, "low gravity"), (a, b))      # nor the old chat
+
+    def test_whose_games(self):
+        for n, owner in ((11, "76561190000000001"), (12, "76561190000000002")):
+            (self.d / f"steamapps/common/g{n}").mkdir(parents=True); (self.d / f"steamapps/appmanifest_{n}.acf").write_text(f'"appid" "{n}"\n"name" "G{n}"\n"installdir" "g{n}"\n"LastOwner" "{owner}"')
+        with mock.patch.object(core, "HOME", self.d), mock.patch.object(paths, "DATA", self.d): self.assertEqual([g["owned"] for g in core.find_games(self.d)], [False, False])
+        (self.d / "config").mkdir(); (self.d / "config/loginusers.vdf").write_text('"users" { "76561190000000001" { } }')
+        with mock.patch.object(core, "HOME", self.d), mock.patch.object(paths, "DATA", self.d): self.assertEqual([g["owned"] for g in core.find_games(self.d)], [True, False])
+
     def test_status(self):
         f = self.d / "a"; f.write_text("x")
         s = lambda *x: core.status({"files": list(map(str, x))})[0]
@@ -72,6 +93,7 @@ class T(unittest.TestCase):
         a = json.loads((folder / "modapp.json").read_text("utf-8"))
         self.assertEqual((a["appid"], a["target"], a["play"]), (2, "GTA", [{"label": "Play", "steam": 2}]))
         self.assertIn("Change this game: GTA", (folder / "REQUEST.md").read_text("utf-8"))
+        self.assertEqual(a["taken"], []); self.assertIn("own installed copy, which is never changed", (folder / "REQUEST.md").read_text("utf-8"))
         self.assertIn("even if they were already there for another mod", (folder / "REQUEST.md").read_text("utf-8"))
 
 unittest.main()

@@ -75,9 +75,20 @@ class Tray:
     def add(self):
         return bool(shell.Shell_NotifyIconW(0, ctypes.byref(self.data(7))))
 
+    def tell(self, title, text):
+        """A message from Windows in the corner of the screen. A click on it gives "told"."""
+        if self.ok:
+            told = self.data(0x10)
+            told.title, told.info, told.info_flags = title[:63], text[:255], 4       # with our icon
+            told.balloon = self.picture
+            return bool(shell.Shell_NotifyIconW(1, ctypes.byref(told)))
+        return False
+
     def handle(self, hwnd, message, wparam, lparam):
         if message == ICON and lparam == 0x202:                  # a click on the icon
             self.news.put("open")
+        elif message == ICON and lparam == 0x405:                # a click on the message from tell()
+            self.news.put("told")
         elif message == ICON and lparam == 0x205:
             self.menu(hwnd)
         elif message == OPEN:

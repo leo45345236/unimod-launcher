@@ -7,7 +7,7 @@ PYTHON = HERE / "build/venv/Scripts/python.exe"
 ISCC = next((p for p in (Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/Inno Setup 6/ISCC.exe",
                          Path("C:/Program Files (x86)/Inno Setup 6/ISCC.exe")) if p.is_file()), "ISCC.exe")
 APP = HERE / "dist/Unimod Launcher"
-SHIPPED = ("agent.py", "app.pyw", "community.py", "community_view.py", "core.py", "github.py", "github_view.py", "help_text.py", "icons.py", "library.py", "package.py", "paths.py", "review.py", "setup_ai.py", "share.py", "share_window.py", "switch.py", "tray.py",
+SHIPPED = ("agent.py", "app.pyw", "community.py", "community_view.py", "core.py", "github.py", "github_view.py", "help_text.py", "icons.py", "library.py", "package.py", "owner_view.py", "paths.py", "picture.py", "review.py", "setup_ai.py", "share.py", "share_window.py", "switch.py", "tray.py",
            "updates.py", "version.py", "views.py", "guide/guide.md", "guide/index.html", "README.md", "LICENSE.md", "CHANGELOG.md", "THIRD_PARTY.md")
 
 

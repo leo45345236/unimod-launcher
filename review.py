@@ -36,6 +36,9 @@ texts, names of files and settings, and in the words of the DLLs: a real name, a
 school or workplace, a birthday, names of private folders or of a PC, account numbers, passwords or keys, notes that were only
 meant for themselves. A made-up or GitHub name as the maker is fine. If you find something private, the verdict is PROBLEM.
 Say in which file it is and what kind of thing it is, but don't repeat it.
+If there is a picture.jpg, it is shown next to the mod in the list. Open it and look closely: names, chats, faces, a desktop,
+other windows, addresses, or something that isn't fit for children are a PROBLEM too. If you can't open it, say so in one of
+your sentences.
 
 """
 
@@ -51,7 +54,7 @@ def words(data):
     return "\n".join(dict.fromkeys(found))[:400_000]
 
 
-def lay_out(data, folder):
+def lay_out(data, folder, picture=False):
     """Write the parts that can be read into an empty folder. DLLs become lists of words. The package was checked before."""
     files, info, _ = package.check(data)
     (folder / "mod.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), "utf-8")
@@ -59,7 +62,7 @@ def lay_out(data, folder):
         kind = Path(path).suffix.lower()
         if kind == ".dll":
             path, content = "dll/" + path.removeprefix("game/") + ".txt", words(content).encode()
-        elif kind not in package.TEXT:
+        elif kind not in package.TEXT and not (picture and path == package.PICTURE):
             continue
         target = folder / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -94,7 +97,7 @@ class Review:
         try:
             folder = home / "mod"
             folder.mkdir()
-            lay_out(data, folder)
+            lay_out(data, folder, private)
             prompt = PROMPT.format(why=why, more=PRIVATE if private else "")
             (home / "prompt.txt").write_text(prompt, "utf-8")
             if self.stopped:

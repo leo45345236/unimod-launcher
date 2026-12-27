@@ -49,6 +49,14 @@ class T(unittest.TestCase):
         for text in (b"", b"[]", b"{}", b'{"format": 2}', b'{"format": 1, "mods": 5, "pulled": []}', b'{"format": 1, "mods": [], "pulled": [5]}'):
             self.web["https://list/index.json"] = text; self.assertRaises(community.Offline, community.fetch)
 
+    def test_picture(self):
+        import picture; from PIL import Image
+        Image.new("RGB", (64, 36), "red").save(self.d / "a.png"); jpg = picture.prepare(self.d / "a.png"); sha = hashlib.sha256(jpg).hexdigest(); entry = {**self.online(**{package.PICTURE: jpg}), "picture": sha}
+        self.assertRaises(community.Offline, community.picture_of, entry); url = "https://list/mods/jump/1.jpg"; self.web[url] = b"other"; self.assertIsNone(community.picture_of(entry)); self.web[url] = jpg; self.assertEqual(community.picture_of(entry).size, (64, 36))
+        n = len(self.asked); self.assertIsNotNone(community.picture_of(entry)); self.assertEqual(len(self.asked), n)            # kept
+        for bad in (None, 5, "../../x", "a" * 63): self.assertIsNone(community.picture_of({**entry, "picture": bad}))
+        self.install(entry); self.assertNotIn("picture.jpg", {Path(p).name for p in self.inside()})
+
     def test_wrong_file(self):
         entry = self.online(); self.web["https://list/mods/jump/1.zip"] += b"x"; self.assertRaises(package.Bad, community.download, entry)
         entry = self.online(); other = self.online(2); self.web["https://list/mods/jump/1.zip"] = self.web["https://list/mods/jump/2.zip"]; self.assertRaises(package.Bad, community.download, {**entry, "sha256": other["sha256"]})
@@ -60,6 +68,8 @@ class T(unittest.TestCase):
         with self.assertRaises(switch.Blocked): self.install(self.online())
         switch.delete(m, core.load_mods()); self.assertEqual(self.inside(), {}); self.assertEqual(core.load_mods(), [])
         self.install(self.online()); self.assertEqual(len(self.inside()), 4); self.assertEqual(len(core.load_mods()), 1)        # and back again after deleting
+        with mock.patch("switch.recycle", lambda p: switch.shutil.rmtree(p)): switch.delete(self.mod(), core.load_mods(), project=True)
+        self.assertEqual(core.load_mods(), []); self.install(self.online()); self.assertEqual(len(core.load_mods()), 1)            # also when its folder went too
 
     def test_loader_that_was_there(self):
         self.own_loader(); self.install(self.online()); self.assertNotIn("https://loader/x64.zip", self.asked); self.assertEqual(self.inside()["version.dll"], b"mine")
@@ -137,7 +147,9 @@ class T(unittest.TestCase):
             w = community_view.InstallWindow(page, entry); w.attributes("-alpha", 0); self.assertEqual(w.go.cget("state"), "disabled"); turn()
             shown = w.box.get("1.0", "end"); self.assertIn("Mods/Jump.dll", shown); self.assertIn("gets version 0.7.3", shown); self.assertEqual(self.inside(), {})
             w.check(); turn(); self.assertIn("Better don't install it", w.box.get("1.0", "end")); w.install(); until(lambda: not app.switching)
-        self.assertIn("Mods/Jump.dll", self.inside()); self.assertIn("✓  In your library", texts(page.list)); self.assertNotIn("Share", texts(app.list)); self.assertFalse(app.switching)
+        self.assertIn("Mods/Jump.dll", self.inside()); self.assertIn("✓  In your library", texts(page.list)); m = self.mod(); key = app.chat(m)[0]; box = community_view.ctk.CTkFrame(app); menu = lambda label="Installed": {t: works for t, _, works in app.more(m, key, label, box)}; self.assertFalse(app.switching)
+        self.assertNotIn("Share", menu()); self.assertEqual({t: menu()[t] for t in ("Fix", "What changed", "Open the folder", "Delete")}, dict.fromkeys(("Fix", "What changed", "Open the folder", "Delete"), True)); self.assertFalse(menu("Disabled")["Fix"]); app.switching[key] = "x"; self.assertFalse(menu()["Delete"]); app.switching.clear()
+        del m["community"]; self.assertIn("Share", menu()); shown = texts(app.list); [self.assertIn(t, shown) for t in ("Play", "Change", "Disable", "⋯")]; self.assertNotIn("Delete", shown)
         self.online(2, pulled=[{"id": "jump", "version": 1}])
         with mock.patch("tkinter.messagebox.askyesno", return_value=True) as ask: page.load(); until(lambda: ask.called and not app.switching); page.load(); until(lambda: not page.loading)
         ask.assert_called_once(); self.assertEqual(self.inside(), {}); self.assertIn("Update to version 2", texts(page.list))

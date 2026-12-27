@@ -7,6 +7,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import agent, community, core, github, paths, setup_ai
+from PIL import ImageDraw
 
 demo = Path(tempfile.mkdtemp())
 paths.DATA, core.PROJECTS, core.HOME = demo / "data", demo / "mods", demo
@@ -19,8 +20,23 @@ paths.save_settings(tutorial_done=True)
 github.name = lambda: ""
 SHARED = (("Rainbow trains", "Tiny Trains", "Every train gets its own colour.", "trainfan", 3), ("Double jump", "Castle Quest", "Press jump again in the air.", "pixelfox", 1),
           ("Night kitchen", "Deep Sea Diner", "The diner is open at night, with lanterns.", "moonbaker", 2))
+def drawn(m):
+    """A made-up picture for a made-up mod."""
+    image = Image.new("RGB", (640, 360), {"rainbow-trains": "#8fd0f0", "night-kitchen": "#1b2350"}[m["id"]]); d = ImageDraw.Draw(image)
+    if m["id"] == "rainbow-trains":
+        d.rectangle((0, 270, 640, 360), fill="#6fae5c"); d.rectangle((0, 262, 640, 270), fill="#55504a")
+        for i, c in enumerate(("#e0524d", "#eda03b", "#f0d64a", "#57b765", "#4a86e0")):
+            x = 45 + i * 112; d.rounded_rectangle((x, 175, x + 102, 245), 12, fill=c); d.rectangle((x + 14, 190, x + 88, 214), fill="#eef6fa")
+            for w in (x + 14, x + 66): d.ellipse((w, 236, w + 24, 260), fill="#2c2c34")
+    else:
+        d.ellipse((500, 35, 560, 95), fill="#f3eec0"); d.rectangle((0, 285, 640, 360), fill="#3a2c3f"); d.rectangle((130, 150, 510, 290), fill="#6b4152"); d.polygon([(110, 150), (530, 150), (470, 95), (170, 95)], fill="#a34f55")
+        for x in (165, 285, 405): d.rectangle((x, 185, x + 70, 240), fill="#ffd77a"); d.ellipse((x + 25, 105, x + 45, 130), fill="#ffb84d")
+    return image
+
+
+community.picture_of = drawn
 community.fetch = lambda: ([{"id": t.lower().replace(" ", "-"), "title": t, "summary": s, "how": "", "version": v, "owner": o, "approved": "2026-12-22", "license": "MIT",
-                            "game": {"name": g, "appid": next(x["appid"] for x in GAMES if x["name"] == g)}, "loader": {"name": "MelonLoader", "version": "0.7.3.0"}, "files": [], "hints": [], "sha256": ""}
+                            "game": {"name": g, "appid": next(x["appid"] for x in GAMES if x["name"] == g)}, "loader": {"name": "MelonLoader", "version": "0.7.3.0"}, "files": [], "hints": [], "sha256": "", **({"picture": t} if t != "Double jump" else {})}
                            for t, g, s, o, v in SHARED], {})
 for i, (title, game, summary, how, state) in enumerate(MODS):
     folder, file = demo / "mods" / title, demo / game / f"{i}.dll"

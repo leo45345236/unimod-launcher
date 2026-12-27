@@ -277,7 +277,7 @@ class ShareTutorial(Steps):
                  "•  Share only what you made yourself. No pictures, sounds or models taken from a game or from someone else.")
 
     def check(self):
-        self.say("2. Press Share", "In the Library, every finished mod of yours has a Share button. It opens a window that does the work:",
+        self.say("2. Press Share", "In the Library, click “…” on a finished mod of yours, then Share. It opens a window that does the work:",
                  "•  You choose what others may do with your mod.",
                  "•  The launcher packs the mod and looks for private things, like your Windows name. If it finds some, your AI can take them out.",
                  "•  Your AI reads the mod and says what it does. This uses a little of your limit.",
@@ -291,7 +291,7 @@ class ShareTutorial(Steps):
     def after_that(self):
         self.say("4. What happens then", "A program checks your mod. That takes a few minutes. If something is wrong, it tells you what.",
                  "Then a person looks at it. Once it is approved, everyone finds it in the Community tab.",
-                 "•  Update: change your mod, then press Share again. Updates are checked the same way.",
+                 "•  Update: change your mod, then choose Share again. Updates are checked the same way.",
                  "•  In the Community tab, My uploads shows how far your mods are. You can delete them there too.",
                  "You can read all of this again in the Help tab.")
 

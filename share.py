@@ -100,10 +100,13 @@ def source(folder):
     return found
 
 
-def pack(mod, license, version=1):
+def pack(mod, license, version=1, picture=None):
     """The finished package as bytes, already checked. Raises Bad or Fixable with everything that is in the way."""
     if core.is_off(mod["folder"]) or mod.get("state") == "working" or core.status(mod)[0] != "Installed":
         raise package.Bad("The mod must be finished, installed and enabled.")
+    if mod.get("taken"):
+        taken = mod["taken"] if isinstance(mod["taken"], list) else [mod["taken"]]
+        raise package.Bad(f"This mod has content from {', '.join(map(str, taken))} in it. That belongs to the game's makers, so the mod is only for you and can't be shared.")
     if not isinstance(mod.get("originals"), dict):
         raise Fixable("The launcher doesn't know yet which files belong to this mod.", agent.FACTS)
     if mod["originals"]:
@@ -131,6 +134,8 @@ def pack(mod, license, version=1):
         content = Path(p).read_bytes()
         files["game/" + rel] = package.without_notes(content) or content        # pictures go without their hidden notes
     files |= source(folder)
+    if picture:
+        files[package.PICTURE] = picture
     info = {"id": slug(mod["title"]), "title": mod["title"].strip()[:60], "summary": mod["summary"].strip()[:400], "how": mod["how"].strip()[:600],
             "version": version, "license": license, "game": {"name": game["name"], "appid": game["appid"]}, "loader": {"name": loader, "version": number}}
     data = package.build(info, files)

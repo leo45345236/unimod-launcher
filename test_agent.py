@@ -8,7 +8,7 @@ import json, sys, pathlib
 sys.stdout.reconfigure(encoding="utf-8")
 root = pathlib.Path(sys.argv[1]); session = sys.argv[2]; ai = sys.argv[3]
 p = sys.stdin.buffer.read().decode("utf-8") if ai == "claude" else pathlib.Path(sys.argv[4]).read_text("utf-8")
-text = p.split("</launcher>")[-1]
+text = p.split("</launcher>")[-1].split("under 200 lines.\n\n")[-1]
 if session == "lost":
     sys.stderr.write("No conversation found with session ID: lost" if ai == "claude" else "Error: No saved copy of session lost was found"); sys.exit(1)
 if "CRASH" in text:
@@ -149,6 +149,33 @@ class T(unittest.TestCase):
         c = agent.Chat(self.mod); self.assertNotIn("Obsidian", c.prompt("x"))
         paths.save_settings(vault=str(self.d / "proj"))
         self.assertIn("claude-log", c.prompt("x")); self.assertIn(str(self.d / "proj"), c.dirs())
+
+    def test_odd_events_and_leftovers(self):
+        for e in ({}, {"message": "x"}, {"message": {"content": "text"}}, {"message": {"content": ["a", None, {"type": "text", "text": "hi"}]}}):
+            agent.describe({"type": "assistant", **e}); self.assertIn(agent.text_of({"type": "assistant", **e}), ("", "hi"))
+        c = agent.Chat(self.mod); started = []; real = agent.subprocess.Popen
+        def popen(*a, **k): started.append(real(*a, **k)); return started[-1]
+        with mock.patch.object(agent, "describe", side_effect=RuntimeError("odd")), mock.patch.object(agent.subprocess, "Popen", popen): self.assertFalse(self.go(c, "hi")[0])
+        self.assertIsNotNone(started[0].poll()); self.assertIsNone(c.proc)                      # it did not go on alone
+        (c.dir / "backup-new").mkdir()
+        with mock.patch.object(agent.Chat, "settle", side_effect=OSError("in use")): agent.Chat(self.mod)      # the launcher still starts
+        (c.dir / "state.json").write_text('{"messages": 5}'); self.assertEqual(agent.Chat(self.mod).state["messages"], [])
+
+    def test_owner_is_only_said_when_checked(self):
+        paths.save_settings(my_games=True); c = agent.Chat(self.mod)
+        for owned in (True, False):
+            with mock.patch.object(core, "find_games", lambda: [{"name": "G", "path": str(self.d / "game"), "appid": 1, "owned": owned}, {"name": "Other", "path": "x", "appid": 2, "owned": True}]): p = c.prompt("x")
+            self.assertEqual("used on this PC: G." in p, owned); self.assertEqual("Steam family): G." in p, not owned); self.assertNotIn("Other", p); self.assertIn("bought my games", p); self.assertNotIn("{checked}", p)
+
+    def test_teaching(self):
+        c = agent.Chat(self.mod); self.assertNotIn("from_the_user", c.prompt("x")); paths.save_settings(words=" Use {short} words. "); p = c.prompt("x"); self.assertIn("Use {short} words.\n</from_the_user>", p)
+        self.assertIn(agent.learned().as_posix(), p); self.assertIn(str(agent.learned().parent), c.dirs()); self.assertNotIn(str(paths.DATA), c.dirs())             # the sign-in lies in DATA itself
+        c.mod["community"] = {"id": "x"}; self.assertNotIn("learned", c.prompt("x")); self.assertNotIn(str(agent.learned().parent), c.dirs()); self.assertIn("Use {short}", c.prompt("x"))
+        paths.save_settings(words=5); self.assertEqual(agent.words(), "")
+
+    def test_the_users_word_about_the_games(self):
+        c = agent.Chat(self.mod); self.assertNotIn("about_my_games", c.prompt("x")); paths.save_settings(my_games=True); self.assertIn(agent.MY_GAMES, c.prompt("x"))
+        c.busy = "make"; self.assertIn(agent.MY_GAMES, c.prompt("x")); paths.save_settings(my_games=False); self.assertNotIn("about_my_games", c.prompt("x"))
 
     def test_missing_facts_are_asked_for_until_known(self):
         c = agent.Chat(self.mod); self.assertIn("no `originals` yet", c.prompt("x"))

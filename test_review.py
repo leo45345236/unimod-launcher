@@ -21,6 +21,11 @@ class T(unittest.TestCase):
         self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()), ["dll/Mods/Jump.dll.txt", "mod.json", "source/Jump.cs"])
         text = (out / "dll/Mods/Jump.dll.txt").read_text("utf-8"); self.assertIn("HttpClient", text); self.assertIn("secret url", text)
 
+    def test_picture_is_only_shown_for_sharing(self):
+        import picture; from PIL import Image
+        Image.new("RGB", (64, 36), "red").save(self.d / "a.png"); data = package.build(INFO, files(**{package.PICTURE: picture.prepare(self.d / "a.png")}))
+        for wanted in (True, False): out = self.d / str(wanted); out.mkdir(); review.lay_out(data, out, wanted); self.assertEqual((out / "picture.jpg").is_file(), wanted)
+
     def test_only_reading_tools(self):
         for ai in core.AIS:
             cmd = " ".join(review.command(ai, "p")); self.assertIn("--tools", cmd); self.assertIn("dontAsk", cmd)
@@ -58,6 +63,13 @@ class T(unittest.TestCase):
             with mock.patch.object(github, "MOST", 10), mock.patch("os.startfile") as folder, mock.patch("webbrowser.open") as web: w.send(); self.assertIsNone(w.file); self.assertEqual(w.go.cget("state"), "disabled"); self.assertIn("class Jump {}", text()); w.seen.select(); w.show(); self.assertEqual(w.go.cget("state"), "normal"); w.send(); folder.assert_not_called(); web.assert_not_called(); self.assertIn("Drag jump-1.zip", text()); self.assertEqual(w.go.cget("text"), "Open the GitHub page"); w.go.invoke(); w.second.invoke()
             self.assertEqual([p.name for p in Path(folder.call_args[0][0]).iterdir()], ["jump-1.zip"]); self.assertIn("unimod-mods/issues/new?title=%5BMod%5D+Jump%2C+version+1", web.call_args[0][0])
             self.assertEqual(share_window.last_version(mod), 1); w.close(); self.assertEqual(app.sharing, {})
+            from PIL import Image
+            shot = self.d / "shot.png"; Image.effect_noise((1920, 1080), 60).save(shot); app.share(mod, key); w = app.sharing[key]; w.use_picture(self.d / "none.png"); self.assertIn("can't be used", w.status.cget("text")); self.assertIsNone(w.picture)
+            w.use_picture(shot); self.assertEqual(w.choose.cget("text"), "Change"); big = w.enlarge(); big.attributes("-alpha", 0); big.destroy(); w.mine.select()
+            shown = package.build(INFO, files(**{package.PICTURE: w.picture}))
+            with mock.patch.object(share, "pack", return_value=shown) as pack, mock.patch.object(review.Review, "run", return_value=("OK", "Jumps.", "Claude")): w.start(); turn()
+            self.assertEqual(pack.call_args[0][3], w.picture); self.assertIn("Your picture becomes public", text()); self.assertEqual(w.choose.cget("state"), "disabled"); share_window.save(mod, w.data, w.info); w.close()
+            self.assertIsNotNone(share_window.old_picture(mod)); share_window.save(mod, self.data, INFO); self.assertIsNone(share_window.old_picture(mod))
             with mock.patch.object(version, "CLIENT_ID", "x"), mock.patch.object(github_view.ConnectWindow, "lift", lambda w, *a: w.attributes("-alpha", 0)):
                 app.share(mod, key); w = app.sharing[key]; w.mine.select()
                 with mock.patch.object(share, "pack", return_value=self.data), mock.patch.object(review.Review, "run", return_value=("OK", "Jumps.", "Claude")): w.start(); turn()

@@ -308,8 +308,7 @@ def delete(mod, mods, project=False):
                     other["kept"].remove(e["path"])
                     write(theirs, other)
         recycle(store)
-    removed = paths.settings().get("removed")
-    paths.save_settings(removed=sorted({*(removed if isinstance(removed, list) else []), norm(folder)}))
+    paths.save_settings(removed=sorted({*core.removed(), norm(folder)}))
     if project and folder.is_dir():
         recycle(folder)
 

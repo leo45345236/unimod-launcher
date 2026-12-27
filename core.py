@@ -30,6 +30,20 @@ def is_off(folder):
     return (off_dir(folder) / "state.json").is_file()
 
 
+def removed():
+    """The folders of the mods that the user took off the list."""
+    found = paths.settings().get("removed")
+    return found if isinstance(found, list) else []
+
+
+def new_folder(root, name):
+    """A folder that no mod ever had. One with the name of a deleted mod would stay hidden, and get that mod's old chat."""
+    folder, n = root / name, 2
+    while folder.exists() or off_dir(folder).exists() or chat_dir(folder).exists() or os.path.normcase(os.path.abspath(folder)) in removed():
+        folder, n = root / f"{name}-{n}", n + 1
+    return folder
+
+
 def steam_dir():
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
@@ -53,10 +67,19 @@ def add_game(exe):
     return game
 
 
+def signed_in_accounts(steam):
+    """The numbers of the Steam accounts that were used on this PC."""
+    try:
+        return set(re.findall(r'"(7656119\d{10})"', (steam / "config/loginusers.vdf").read_text("utf-8", "replace")))
+    except OSError:
+        return set()
+
+
 def find_games(steam=None):
     """Installed Steam games, Minecraft and added games: [{name, appid, path}, some with exe] sorted by name."""
     steam = steam or steam_dir()
     libs = [steam]
+    accounts = signed_in_accounts(steam)
     vdf = steam / "steamapps/libraryfolders.vdf"
     if os.path.isfile(vdf):
         found = re.findall(r'"path"\s+"([^"]+)"', vdf.read_text("utf-8", "replace"))
@@ -65,10 +88,10 @@ def find_games(steam=None):
     for lib in libs:
         for acf in (lib / "steamapps").glob("appmanifest_*.acf"):
             t = acf.read_text("utf-8", "replace")
-            f = {k: (re.search(rf'"{k}"\s+"([^"]*)"', t) or [0, ""])[1] for k in ("appid", "name", "installdir")}
+            f = {k: (re.search(rf'"{k}"\s+"([^"]*)"', t) or [0, ""])[1] for k in ("appid", "name", "installdir", "LastOwner")}
             path = lib / "steamapps/common" / f["installdir"]
             if f["appid"] and f["appid"] not in NOT_GAMES and os.path.isdir(path):
-                games[f["appid"]] = {"name": f["name"], "appid": int(f["appid"]), "path": str(path)}
+                games[f["appid"]] = {"name": f["name"], "appid": int(f["appid"]), "path": str(path), "owned": f["LastOwner"] in accounts}
     norisk = HOME / "AppData/Roaming/norisk/NoRiskClientV3/data/profiles"
     if os.path.isdir(norisk):
         games["mc"] = {"name": "Minecraft", "appid": None, "path": str(norisk)}
@@ -84,6 +107,13 @@ def artwork(appid, steam=None):
         for p in (base.rglob(name) if appid and os.path.isdir(base) else ()):
             return p
     return None
+
+
+def screenshots(mod):
+    """The folder with the Steam screenshots of the mod's game, or None."""
+    appid = mod.get("appid") or next((g.get("appid") for g in find_games() if g["name"] in mod.get("games", [])), None)
+    found = [p for p in (steam_dir() / "userdata").glob(f"*/760/remote/{appid}/screenshots") if os.path.isdir(p)] if appid else []
+    return str(found[0]) if found else None
 
 
 def _json(path):
@@ -106,7 +136,7 @@ def projects(root, name):
 def load_mods():
     """The known mods, those requested from the app, and any other project with a MODLOG.md."""
     mods = _json(paths.DATA / "mods.json")
-    mods = mods if isinstance(mods, list) else []
+    mods = [m for m in mods if isinstance(m, dict) and m.get("folder")] if isinstance(mods, list) else []
     known = {expand(m["folder"]).resolve() for m in mods}
     for d in projects(PROJECTS, "modapp.json"):
         m = _json(d / "modapp.json")
@@ -118,9 +148,8 @@ def load_mods():
             if log.parent.resolve() not in known:
                 known.add(log.parent.resolve())
                 mods.append(from_modlog(log))
-    removed = paths.settings().get("removed")
-    removed = removed if isinstance(removed, list) else []
-    mods = [m for m in mods if os.path.normcase(os.path.abspath(expand(m["folder"]))) not in removed]
+    gone = removed()
+    mods = [m for m in mods if os.path.normcase(os.path.abspath(expand(m["folder"]))) not in gone]
     for i, m in enumerate(mods):         # facts Claude updated through Change or Fix
         newer = None if m.get("from_app") else _json(chat_dir(m["folder"]) / "mod.json")
         if isinstance(newer, dict):
@@ -130,11 +159,24 @@ def load_mods():
             m[key] = str(m.get(key) or default)
         for key in ("games", "changes", "files", "play"):
             m[key] = m[key] if isinstance(m.get(key), list) else []
+        # an AI writes these facts, so they can have any form. One odd mod must not break the whole list
+        m["games"], m["files"] = ([str(x) for x in m[key] if isinstance(x, str) and x.strip()] for key in ("games", "files"))
+        m["play"] = [a for a in m["play"] if isinstance(a, dict) and (a.get("steam") or a.get("exe"))]
+        if not isinstance(m.get("notes"), str):
+            m["notes"] = "MODLOG.md"
+        if not isinstance(m.get("target"), str):
+            m["target"] = None
+        for key in ("originals", "community"):
+            if key in m and not isinstance(m[key], dict):
+                del m[key]
     return sorted(mods, key=lambda m: m["date"], reverse=True)
 
 
 def from_modlog(log):
-    first = next((l for l in log.read_text("utf-8", "replace").splitlines() if l.startswith("#")), log.parent.name)
+    try:
+        first = next((l for l in log.read_text("utf-8", "replace").splitlines() if l.startswith("#")), log.parent.name)
+    except OSError:                      # another program has it open
+        first = log.parent.name
     day = datetime.date.fromtimestamp(log.stat().st_mtime).isoformat()
     return {"title": re.sub(r"^#+\s*(MODLOG\W*)?", "", first) or log.parent.name, "date": day,
             "summary": "Found by its MODLOG. Open the notes for details.", "folder": str(log.parent), "notes": "MODLOG.md"}
@@ -175,7 +217,9 @@ Written by the user in their Unimod Launcher app.
 ## Games
 {games}
 
-Change this game: {target}. Any other game listed is only there to take ideas or content from.
+Change this game: {target}. Any other game listed is only there for ideas or content.
+Mods from this app are for the user's own play on this PC. If one uses content of another listed game, it reads it from the
+user's own installed copy, which is never changed. What comes out stays on this PC and is never uploaded.
 
 ## What the user wants
 {text}
@@ -194,6 +238,8 @@ Change this game: {target}. Any other game listed is only there to take ideas or
     Leave out logs and caches, and never list a folder that also holds other mods or the game's own files
   - `originals`: for each of the game's own files you changed, its full path and the full path of your backup of the
     original, as {{"<game file>": "<backup>"}}. Use {{}} if you only added files. The app needs it to turn the mod off.
+  - `taken`: the names of the games whose models, pictures, sounds, maps or other files are in this mod. Use [] if everything
+    is newly made. The app never shares a mod with such content
   - `how`: how to reach the mod in the game, with keys
   - `play`: list of buttons, each {{"label": "Play", "steam": <appid>}} or {{"label": "Play", "exe": "<path>", "args": []}}
 """
@@ -204,9 +250,7 @@ def new_project(games, text, root=None, target=0):
     main = games[target]
     root = root or PROJECTS
     slug = re.sub(r"[^a-z0-9]+", "-", " ".join([main["name"], text]).lower()).strip("-")[:48].strip("-") or "mod"
-    folder, n = root / slug, 2
-    while folder.exists():
-        folder, n = root / f"{slug}-{n}", n + 1
+    folder = new_folder(root, slug)
     folder.mkdir(parents=True)
     listing = "\n".join(f"- {g['name']} (Steam {g['appid'] or 'no'}): `{g['path']}`" for g in games)
     (folder / "REQUEST.md").write_text(REQUEST.format(games=listing, text=text, target=main["name"]), "utf-8")
@@ -214,7 +258,7 @@ def new_project(games, text, root=None, target=0):
     play = {"steam": appid} if appid else {"exe": main["exe"]} if main.get("exe") else None
     (folder / "modapp.json").write_text(json.dumps({
         "title": text.splitlines()[0][:60], "summary": text, "games": [g["name"] for g in games], "target": main["name"], "appid": appid,
-        "date": datetime.date.today().isoformat(), "state": "working", "changes": [], "files": [], "how": "",
+        "date": datetime.date.today().isoformat(), "state": "working", "changes": [], "files": [], "taken": [], "how": "",
         "play": [{"label": "Play", **play}] if play else [], "notes": "MODLOG.md"},
         indent=1, ensure_ascii=False), "utf-8")
     return folder

@@ -1,7 +1,8 @@
 """The window behind the Share button. It shows what would become public; nothing is sent before the user presses Upload."""
 import json, os, queue, threading, urllib.parse, webbrowser
+from tkinter import filedialog
 import customtkinter as ctk
-import core, github, github_view, package, paths, review, share, version
+import core, github, github_view, package, paths, picture, review, share, version
 
 LICENSES = {"Others may use it and change it (MIT)": "MIT", "Others may only use it": "All rights reserved"}
 VERDICTS = {"OK": ("found nothing that doesn't fit the description", "#7fc796"), "UNSURE": ("isn't sure about this mod", "#d9a441"), "PROBLEM": ("found a problem", "#d9605a")}
@@ -39,7 +40,40 @@ def save(mod, data, info):
     memory = core.chat_dir(mod["folder"])
     memory.mkdir(parents=True, exist_ok=True)
     (memory / "shared.json").write_text(json.dumps({"id": info["id"], "version": info["version"]}), "utf-8")
+    shown = package.read(data)[0].get(package.PICTURE)
+    if shown:
+        (memory / "shared.jpg").write_bytes(shown)
+    else:
+        (memory / "shared.jpg").unlink(missing_ok=True)
     return file
+
+
+def old_picture(mod):
+    """The picture from the last time, or None."""
+    try:
+        data = (core.chat_dir(mod["folder"]) / "shared.jpg").read_bytes()
+    except OSError:
+        return None
+    return data if picture.read(data) else None
+
+
+def write(box, parts):
+    """Put (text, colour) pairs into a text box that can't be typed in."""
+    box.configure(state="normal")
+    box.delete("1.0", "end")
+    for i, (text, colour) in enumerate(parts):
+        box.tag_config(str(i), foreground=colour or "#e4e6ea")
+        box.insert("end", text + "\n\n", str(i))
+    box.configure(state="disabled")
+
+
+def everything(files, tint):
+    """All of the text in a package, so that the user can really look at it."""
+    parts = [("All of its text, word for word:", tint)]
+    for path, content in sorted(files.items()):
+        if path.lower().endswith(tuple(package.TEXT)):
+            parts += [(path, tint), (content.decode("utf-8-sig"), None)]
+    return parts
 
 
 class ShareWindow(ctk.CTkToplevel):
@@ -48,8 +82,8 @@ class ShareWindow(ctk.CTkToplevel):
         self.app, self.mod, self.key, self.look = app, mod, key, look
         self.news, self.job, self.data, self.info, self.fix = queue.Queue(), None, None, None, None
         self.title("Share: " + mod["title"])
-        self.geometry("720x640")
-        self.minsize(620, 520)
+        self.geometry("720x740")
+        self.minsize(660, 600)
         pad = dict(padx=16)
         ctk.CTkLabel(self, text=f"Share “{mod['title']}”", font=("Segoe UI", 20, "bold"), wraplength=680).pack(anchor="w", pady=(14, 2), **pad)
         ctk.CTkLabel(self, text="1. The launcher packs the mod and looks for private things.   2. Your AI reads it.   3. You upload it.\n"
@@ -57,6 +91,17 @@ class ShareWindow(ctk.CTkToplevel):
                      text_color=look["MUTED"], justify="left", wraplength=680).pack(anchor="w", **pad)
         self.license = ctk.CTkOptionMenu(self, values=list(LICENSES), fg_color=look["LINE"], button_color=look["LINE"], width=320)
         self.license.pack(anchor="w", pady=(10, 6), **pad)
+        self.picture = old_picture(mod)
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(anchor="w", fill="x", pady=(4, 6), **pad)
+        self.thumb = ctk.CTkLabel(row, text="", width=1)
+        self.thumb.pack(side="left")
+        self.thumb.bind("<Button-1>", lambda e: self.enlarge())
+        self.choose = app.button(row, "", self.choose_picture)
+        self.choose.pack(side="left")
+        self.drop = app.button(row, "Remove", lambda: self.set_picture(None))
+        self.about = ctk.CTkLabel(row, text="", text_color=look["MUTED"], justify="left", wraplength=300)
+        self.about.pack(side="left", padx=10)
         self.mine = ctk.CTkCheckBox(self, text="I made this mod or may share it, and it holds nothing taken from a game or from someone else",
                                     fg_color=look["ACCENT"], command=self.show)
         self.mine.pack(anchor="w", pady=4, **pad)
@@ -74,17 +119,12 @@ class ShareWindow(ctk.CTkToplevel):
         self.file, self.sent = None, False
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.write([("This uses a little of your " + core.AIS[core.get_ai()] + " limit.", None)])
-        self.show()
+        self.set_picture(self.picture)
         self.after(200, self.tick)
         self.after(150, self.lift)
 
     def write(self, parts):
-        self.box.configure(state="normal")
-        self.box.delete("1.0", "end")
-        for i, (text, colour) in enumerate(parts):
-            self.box.tag_config(str(i), foreground=colour or "#e4e6ea")
-            self.box.insert("end", text + "\n\n", str(i))
-        self.box.configure(state="disabled")
+        write(self.box, parts)
 
     def show(self):
         """The button does the next step."""
@@ -101,16 +141,56 @@ class ShareWindow(ctk.CTkToplevel):
         else:
             self.go.configure(text="Check the mod", state="normal" if self.mine.get() else "disabled", command=self.start)
         busy = "disabled" if self.job or self.data else "normal"
-        self.license.configure(state=busy)
+        for w in (self.license, self.choose, self.drop):
+            w.configure(state=busy)
+
+    # ---- The picture
+    def set_picture(self, data):
+        self.picture = data
+        image = data and picture.read(data)
+        self.drop.pack_forget()
+        if image:
+            self.thumb.configure(image=ctk.CTkImage(image, size=picture.fit(image, (200, 112))), cursor="hand2")
+            self.thumb.pack_configure(padx=(0, 10))
+            self.drop.pack(side="left", padx=(8, 0), after=self.choose)
+        else:
+            self.thumb.configure(image=ctk.CTkImage(picture.Image.new("RGB", (1, 1), self.look["BG"]), size=(1, 1)), cursor="")
+            self.thumb.pack_configure(padx=0)
+        self.choose.configure(text="Change" if image else "Add a picture")
+        self.about.configure(text="Click the picture to see it large. No names, chats or other windows in it?" if image else "If you like: a screenshot of the mod, shown in the Community tab.")
+        self.show()
+
+    def choose_picture(self):
+        path = filedialog.askopenfilename(parent=self, title="A picture of your mod", filetypes=picture.KINDS, initialdir=core.screenshots(self.mod))
+        if path:
+            self.use_picture(path)
+
+    def use_picture(self, path):
+        try:
+            self.set_picture(picture.prepare(path))
+            self.status.configure(text="")
+        except picture.Unusable as e:
+            self.status.configure(text=str(e))
+
+    def enlarge(self):
+        image = self.picture and picture.read(self.picture)
+        if image:
+            win = ctk.CTkToplevel(self, fg_color=self.look["BG"])
+            win.title("This is what everyone will see")
+            scale = self._get_window_scaling()
+            most = min(image.width, self.winfo_screenwidth() / scale * .8), min(image.height, self.winfo_screenheight() / scale * .8)
+            ctk.CTkLabel(win, text="", image=ctk.CTkImage(image, size=picture.fit(image, most))).pack(padx=12, pady=12)
+            win.after(150, win.lift)
+            return win
 
     def start(self):
         self.job, license, number = review.Review(), LICENSES[self.license.get()], last_version(self.mod) + 1
         self.status.configure(text="Packing and checking… This can take a few minutes.")
-        job = self.job
+        job, shown = self.job, self.picture
 
         def work():
             try:
-                data = share.pack(self.mod, license, number)
+                data = share.pack(self.mod, license, number, shown)
                 verdict, reasons, ai = job.run(data)
                 files, info, hints = package.check(data, share.names())
                 if verdict == "OK":
@@ -149,11 +229,13 @@ class ShareWindow(ctk.CTkToplevel):
             parts += [("This becomes public:", self.look["TINT"]),
                       (f"{info['title']}, version {info['version']}, for {info['game']['name']}. Needs {info['loader']['name']} {info['loader']['version']}.\n{info['summary']}\n{info['how']}".strip(), None),
                       ("\n".join(files), self.look["MUTED"]), ("Your GitHub name is public too.", None)]
-            if any(f.lower().endswith((".png", ".jpg", ".jpeg", ".wav", ".ogg", ".mp3")) for f in files):
+            if package.PICTURE in files:
+                parts.append(("Your picture becomes public too. Click it above and look at it once more, large.", "#d9a441"))
+            if any(f != package.PICTURE and f.lower().endswith((".png", ".jpg", ".jpeg", ".wav", ".ogg", ".mp3")) for f in files):
                 parts.append(("Look at your pictures and listen to your sounds yourself: nobody checked what can be seen or heard in them.", "#d9a441"))
             if hints:
                 parts.append(("The reviewer will be told that this mod " + ", ".join(hints) + ". That can be fine.", None))
-            parts += self.everything(files)
+            parts += everything(files, self.look["TINT"])
             self.seen.pack(anchor="w", padx=16, pady=4, before=self.box)
         self.write(parts)
 
@@ -161,14 +243,6 @@ class ShareWindow(ctk.CTkToplevel):
         if self.app.ask(self.key, self.fix):
             self.app.open_chat(self.key)
             self.close()
-
-    def everything(self, files):
-        """All of the text that becomes public, so that the user can really look at it."""
-        parts = [("Everything that becomes public, word for word:", self.look["TINT"])]
-        for path, content in sorted(files.items()):
-            if path.lower().endswith(tuple(package.TEXT)):
-                parts += [(path, self.look["TINT"]), (content.decode("utf-8-sig"), None)]
-        return parts
 
     def send(self):
         if not (self.data and self.mine.get() and self.seen.get()):

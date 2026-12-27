@@ -45,6 +45,20 @@ class T(unittest.TestCase):
         for _ in range(5): titles.append(w.body.winfo_children()[0].cget("text")[:2]); w.go(1)
         self.assertEqual(titles, ["Co", "1.", "2.", "3.", "4."]); self.assertIsNone(app.tutorial); app.destroy(); self.assertIsNone(self.app().tutorial)
 
+    def test_teach_your_ai(self):
+        paths.save_settings(tutorial_done=True, upload_asked=True); app = self.app(); app.words.insert("1.0", "Make it silly"); app.save_words(); self.assertEqual(agent.words(), "Make it silly")
+        app.words.insert("end", "x" * 3000); app.save_words(); self.assertIn("Too long", app.words_saved.cget("text")); self.assertEqual(agent.words(), "Make it silly")
+        with mock.patch("tkinter.messagebox.showinfo") as info: app.show_learned(); info.assert_called_once()
+        agent.learned().parent.mkdir(parents=True); agent.learned().write_text("note", "utf-8")
+        with mock.patch("tkinter.messagebox.askyesno", return_value=True), mock.patch("switch.recycle", lambda p: p.unlink()): app.forget_learned()
+        self.assertFalse(agent.learned().exists()); app.destroy()
+
+    def test_two_games_ask_once_about_the_games(self):
+        paths.save_settings(tutorial_done=True, upload_asked=True); app = self.app(); two = [{"name": n, "appid": 1, "path": str(self.d)} for n in "GH"]
+        with mock.patch.object(app, "selected", return_value=two), mock.patch.object(app, "ask"), mock.patch.object(app, "open_chat"), mock.patch("tkinter.messagebox.askyesno", return_value=True) as ask:
+            app.idea("a"); app.update_new(); app.submit(); app.idea("b"); app.update_new(); app.submit()
+        ask.assert_called_once(); self.assertIn(agent.MY_GAMES, ask.call_args[0][1]); self.assertIs(paths.settings()["my_games"], True); self.assertTrue(app.my_games.get()); app.destroy()
+
     def test_make_a_mod_stays_in_the_app(self):
         paths.save_settings(tutorial_done=True, upload_asked=True); self.ok = True; app = self.app(); app.make_for("G"); app.idea("big jumps"); self.turn(app, .3); asked = []
         def call(chat, prompt, session):
@@ -79,6 +93,24 @@ class T(unittest.TestCase):
         self.assertEqual((app.state(), app.tutorial.state()), ("normal", "normal"))
         app.close(); self.turn(app, .2)
         app.tray.news.put("quit"); self.turn(app, .6); self.assertRaises(tkinter.TclError, app.state); app.tray.remove.assert_called()
+
+    def test_what_changed(self):
+        paths.save_settings(tutorial_done=True, upload_asked=True); (self.d / "mods/m").mkdir(parents=True); (self.d / "mods/m/modapp.json").write_text('{"title": "Jump", "games": ["G"], "changes": ["Twice as high"]}')
+        app = self.app(); m, = app.mods; key, _ = app.chat(m); box = tkinter.Frame(tkinter.Frame(app)); entry = lambda: next(e for e in app.more(m, key, "Installed", box) if "hat changed" in e[0])
+        for shown in (True, False, True):
+            entry()[1](); app.update_idletasks(); self.assertEqual(bool(box.winfo_manager()), shown); self.assertEqual([w.cget("text") for w in box.winfo_children()], ["•  Twice as high"])
+        app.destroy()
+
+    def test_message_when_nobody_looks(self):
+        paths.save_settings(tutorial_done=True, upload_asked=True); (self.d / "mods/m").mkdir(parents=True); (self.d / "mods/m/modapp.json").write_text('{"title": "Jump", "games": ["G"]}')
+        app = self.app(); key, = app.chats; app.tray = mock.Mock(news=queue.Queue())
+        for looking, given, ok, said in ((app, None, True, None), (None, ["a"], True, "has a question"), (None, None, True, "is done"), (None, None, False, "couldn't finish")):
+            app.tray.tell.reset_mock(); app.chats[key].state["answers"] = given
+            with mock.patch.object(app, "focus_displayof", return_value=looking): app.finished.put((key, False, ok, "secret words")); self.turn(app, .4)
+            self.assertEqual(app.tray.tell.called, said is not None)
+            if said: self.assertIn(said, app.tray.tell.call_args[0][1]); self.assertNotIn("secret", str(app.tray.tell.call_args))
+        with mock.patch.object(app, "show"), mock.patch.object(app, "open_chat") as chat: app.tray.news.put("told"); self.turn(app, .4); chat.assert_called_once_with(key)
+        app.destroy()
 
     def test_close_really_closes(self):
         paths.save_settings(tutorial_done=True, upload_asked=True, background=False)

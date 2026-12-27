@@ -139,7 +139,7 @@ class Uploads(ctk.CTkToplevel, Worker):
             ctk.CTkLabel(self.list, text=text, text_color=self.look["MUTED"], font=("Segoe UI", 15), wraplength=640).pack(pady=50)
 
     def show(self, found, problem):
-        self.say(str(problem) if problem else "" if found else "You haven't shared a mod yet. Press Share on a mod in your Library.")
+        self.say(str(problem) if problem else "" if found else "You haven't shared a mod yet. Click “…” on a mod in your Library, then Share.")
         for entry in found or []:
             card = ctk.CTkFrame(self.list, fg_color=self.look["CARD"], corner_radius=14)
             card.pack(fill="x", pady=5, padx=(0, 6))

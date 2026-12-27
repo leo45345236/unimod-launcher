@@ -63,6 +63,34 @@ class T(unittest.TestCase):
         self.assertEqual([(f["number"], f["title"], f["state"]) for f in found], [(3, "Other, version 1", "checking"), (2, "Jump, version 2", "online")]); self.asked.clear()
         self.web = [{}, {}]; github.delete(found[0]); github.delete(found[1]); self.assertEqual((self.asked[0][0], json.loads(self.asked[0][2])), ("PATCH", {"state": "closed"})); self.assertIn("<!-- unimod-remove jump -->", json.loads(self.asked[1][2])["body"])
 
+    def test_owner_sees_what_waits(self):
+        import base64, hashlib, package; from test_package import INFO, files
+        self.assertFalse(github.is_owner()); self.signed_in(); self.assertFalse(github.is_owner()); github.save({"name": version.MODS.split("/")[0].upper(), "token": "t", "until": time.time() + 99, "refresh": "r"}); self.assertTrue(github.is_owner())
+        data = package.build(INFO, files()); sha = hashlib.sha256(data).hexdigest(); mark = {"user": BOT, "body": PASSED.replace('"x"', f'"{sha}"')}; ben = {"login": "ben", "id": 2}
+        i = lambda n, title, body="", *labels: {"number": n, "title": title, "body": body, "user": ben, "state": "open", "labels": [{"name": x} for x in labels]}
+        self.web = [[i(1, "[Mod] Jump, version 1"), i(2, "[Mod] New"), i(3, "[Mod] Done", "", "approved"), i(4, "[Remove] x"), i(5, "[Upload] y"), i(6, "[Report] Jump", "Mod: Jump (jump, version 1)\n\nbad"), i(7, "Hello"), i(8, "[Mod] Broken", "", "approved")], [mark], [], [mark], [mark, {"user": BOT, "body": "Something went wrong"}]]
+        mods, reports = github.waiting(); self.assertEqual([(m["number"], m["state"]) for m in mods], [(1, "waiting"), (8, "error")]); self.assertEqual([(r["number"], r["mod"]) for r in reports], [(6, "jump"), (7, None)]); self.assertEqual((mods[0]["sha256"], mods[0]["owner"]), (sha, "ben"))
+        text = base64.b64encode(data).decode(); part = lambda n, t: f"<!-- unimod-file {n}/2\n{t}\n-->"; issue = i(1, "[Mod] Jump", part(1, text[:400])); more = [{"user": {"login": "eve", "id": 9}, "body": part(2, "AAAA")}, {"user": ben, "body": part(2, text[400:])}]
+        self.web = [issue, more]; self.assertEqual(github.package_of(mods[0]), data); self.web = [issue, more[:1]]; self.assertRaises(github.Problem, github.package_of, mods[0]); self.web = [i(1, "x"), []]; self.assertRaises(github.Problem, github.package_of, mods[0])
+        self.asked.clear(); self.web = [404, []]; github.decide(1, "approved"); self.assertEqual([a[0] for a in self.asked], ["DELETE", "POST"]); self.assertEqual(json.loads(self.asked[1][2]), {"labels": ["approved"]})
+        self.web = [401]; self.assertRaises(github.SignedOut, github.decide, 1, "approved")
+
+    def test_owner_windows(self):
+        import owner_view, package, picture; from PIL import Image; from test_package import INFO, files
+        paths.save_settings(tutorial_done=True, upload_asked=True, check_updates=False); app = runpy.run_path("app.pyw", run_name="test")["App"](); app.attributes("-alpha", 0); self.addCleanup(app.destroy)
+        def turn(s=.6):
+            end = time.time() + s
+            while time.time() < end: app.update(); time.sleep(.02)
+        app.look_for_waiting(); self.assertFalse(app.community.owner.winfo_manager()); Image.new("RGB", (64, 36), "red").save(paths.DATA / "a.png"); data = package.build(INFO, files(**{package.PICTURE: picture.prepare(paths.DATA / "a.png")}))
+        entry = {"number": 1, "title": "Jump, version 1", "owner": "ben", "state": "waiting", "sha256": "x"}; report = {"number": 6, "title": "[Report] Jump", "owner": "eve", "text": "bad", "mod": "jump"}; quiet = lambda w, *a: w.attributes("-alpha", 0)
+        with mock.patch.object(owner_view.Waiting, "lift", quiet), mock.patch.object(owner_view.Decide, "lift", quiet), mock.patch.object(github, "is_owner", return_value=True), mock.patch.object(github, "waiting", return_value=([entry, {**entry, "state": "error"}], [report])), \
+                mock.patch.object(github, "package_of", side_effect=[data, github.Problem("Not the one.")]), mock.patch.object(github, "decide") as decide, mock.patch.object(owner_view.messagebox, "askyesno", return_value=True) as ask, mock.patch.object(owner_view.community, "fetch", return_value=([{"id": "jump", "issue": 4}], {})):
+            app.look_for_waiting(); turn(); self.assertEqual(app.waiting_button.cget("text"), "3 waiting for you"); app.show_waiting(); turn(); w = app.waiting_window; self.assertEqual(len(w.list.winfo_children()), 3)
+            d = app.look_at(entry); self.assertEqual(d.yes.cget("state"), "disabled"); turn(); self.assertEqual(d.yes.cget("state"), "normal"); self.assertIn("class Jump {}", d.box.get("1.0", "end"))
+            with mock.patch.object(owner_view.review.Review, "run", return_value=("PROBLEM", "Sends data.", "Claude")): d.check(); turn(); self.assertIn("Sends data.", d.box.get("1.0", "end"))
+            ask.return_value = False; d.decide("approved"); turn(.2); decide.assert_not_called(); ask.return_value = True; d.decide("approved"); turn(); decide.assert_called_once_with(1, "approved"); self.assertFalse(d.winfo_exists())
+            d = app.look_at(entry); turn(); self.assertEqual(d.yes.cget("state"), "disabled"); self.assertIn("Not the one.", d.box.get("1.0", "end")); d.close(); w.take_off(report); turn(); decide.assert_called_with(4, "pulled")
+
     def test_windows(self):
         self.signed_in(); paths.save_settings(tutorial_done=True, upload_asked=True, check_updates=False); app = runpy.run_path("app.pyw", run_name="test")["App"](); app.attributes("-alpha", 0); self.addCleanup(app.destroy)
         def turn(s=.6):

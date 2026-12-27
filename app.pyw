@@ -1,8 +1,8 @@
-import ctypes, os, queue, sys, threading, time, webbrowser
+import ctypes, os, queue, tkinter, sys, threading, time, webbrowser
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image
-import agent, community, community_view, core, github_view, icons, library, paths, share_window, switch, tray, updates, version, views
+import agent, community, community_view, core, github, github_view, icons, library, owner_view, paths, share_window, switch, tray, updates, version, views
 
 BG, CARD, LINE, MUTED, ACCENT = "#12121b", "#1b1b29", "#2a2a3f", "#a0a0b8", "#6a45f5"
 LINE_HOVER, ACCENT_HOVER, TINT = "#393955", "#5a35e0", "#9d8bff"
@@ -30,7 +30,10 @@ class App(ctk.CTk):
         self.minsize(1100, 560)
         self.chats, self.windows, self.cards, self.results, self.finished = {}, {}, {}, {}, queue.Queue()
         self.sharing = {}       # the open Share windows
-        self.uploads = None
+        self.uploads = self.waiting_window = None
+        self.menu = None
+        self.told = None        # the mod that the last message from Windows was about
+        self.waiting_news, self.waiting_button = queue.Queue(), None      # how many mods wait for the owner of the mods page
         self.missing, self.tutorial = {}, None      # {ai: what its setup still needs}
         self.jobs, self.switching, self.game = queue.Queue(), {}, None      # turning mods on and off
         colours = ctk.CTkImage(icons.bar(1600, 4), size=(1120, 4))
@@ -53,6 +56,7 @@ class App(ctk.CTk):
             self.community.load()
         self.after(200, self.tick)
         self.after(300, self.recover)
+        self.after(1500, self.keep_looking)
         self.tray, self.hidden = None, []         # the icon next to the clock; the windows that come back with it
         self.update_found = None
         if paths.settings().get("check_updates", True):
@@ -94,6 +98,49 @@ class App(ctk.CTk):
             return self.uploads.lift()
         self.uploads = github_view.Uploads(self, LOOK)
         set_icon(self.uploads)
+
+    # ---- For the owner of the mods page
+    def keep_looking(self):
+        self.look_for_waiting()
+        self.after(15 * 60_000, self.keep_looking)
+
+    def look_for_waiting(self):
+        if not github.is_owner():
+            return
+
+        def work():
+            try:
+                self.waiting_news.put(sum(map(len, github.waiting())))
+            except github.Problem:
+                pass                                    # it is only a number; the window says what is wrong
+        threading.Thread(target=work, daemon=True).start()
+
+    def waiting_known(self, n):
+        text = f"{n} waiting for you" if n else "Waiting for you"
+        self.community.owner.configure(text=text)
+        self.community.owner.pack(side="right", padx=(0, 8))
+        if self.waiting_button:
+            self.waiting_button.destroy()
+        self.waiting_button = self.button(self.top, text, self.show_waiting, main=True) if n else None
+        if self.waiting_button:
+            self.waiting_button.pack(side="right", padx=8)
+
+    def show_waiting(self):
+        if self.waiting_window and self.waiting_window.winfo_exists():
+            return self.waiting_window.lift()
+        self.waiting_window = owner_view.Waiting(self, LOOK)
+        set_icon(self.waiting_window)
+
+    def look_at(self, entry):
+        window = owner_view.Decide(self, LOOK, entry)
+        set_icon(window)
+        return window
+
+    def decided(self):
+        if self.waiting_window and self.waiting_window.winfo_exists():
+            self.waiting_window.load()
+        else:
+            self.look_for_waiting()
 
     def setup_known(self, ai, missing):
         self.missing[ai] = missing
@@ -142,6 +189,9 @@ class App(ctk.CTk):
 
     def refresh(self):
         where = self.list._parent_canvas.yview()[0]
+        if self.menu:                           # it belongs to a card that is drawn anew now
+            self.menu.destroy()
+            self.menu = None
         for w in self.list.winfo_children():
             w.destroy()
         self.cards = {}
@@ -191,8 +241,11 @@ class App(ctk.CTk):
 
     def art(self, parent, name, appid, size=(230, 107)):
         art = core.artwork(appid)
-        if art:
-            return ctk.CTkLabel(parent, text="", image=ctk.CTkImage(Image.open(art), size=size))
+        try:
+            if art:
+                return ctk.CTkLabel(parent, text="", image=ctk.CTkImage(Image.open(art).convert("RGB"), size=size))
+        except (OSError, ValueError, SyntaxError):          # Steam is just writing it, or it is damaged
+            pass
         return ctk.CTkLabel(parent, text=name or "?", width=size[0], height=size[1], fg_color=LINE, corner_radius=6,
                             font=("Segoe UI", 16, "bold"), wraplength=size[0] - 20)
 
@@ -324,6 +377,7 @@ class App(ctk.CTk):
 
     def tick(self):
         """Bring news from the worker threads to the screen."""
+        self.after(200, self.tick)              # first, so that one error can't stop it for good
         try:
             while True:
                 key, fix, ok, reply = self.finished.get_nowait()
@@ -332,18 +386,27 @@ class App(ctk.CTk):
                 self.refresh()
                 if key in self.windows:
                     self.windows[key].draw()
+                self.tell(key, ok)
         except queue.Empty:
             pass
         if self.update_found:
             self.show_update()
         while self.tray and not self.tray.news.empty():
-            if self.tray.news.get() == "open":
+            news = self.tray.news.get()
+            if news != "quit":
                 self.show()
+                if news == "told" and self.told in self.chats:
+                    self.open_chat(self.told)
             elif self.quit_app():
                 return
+        while not self.waiting_news.empty():
+            self.waiting_known(self.waiting_news.get())
         while not self.jobs.empty():
             key, problem = self.jobs.get()
-            self.switching.pop(key, None)
+            if self.switching.pop(key, None) == "Deleting…" and not problem:
+                for window in (self.windows.get(key), self.sharing.get(key)):
+                    if window:
+                        window.close()
             self.refresh()
             self.community.show()
             if isinstance(problem, switch.Unknown):
@@ -353,18 +416,27 @@ class App(ctk.CTk):
         for key, chat in self.chats.items():
             if chat.busy and key in self.windows:
                 self.windows[key].show_status()
-        self.after(200, self.tick)
+
+    def tell(self, key, ok):
+        """Say that a job is over, if the user is doing something else. What was said stays in the app."""
+        try:
+            looking = self.focus_displayof() is not None
+        except KeyError:                        # an open list of choices has no name that Tk knows
+            looking = True
+        if self.tray and not looking:
+            chat, name = self.chats[key], core.AIS[self.chats[key].ai]
+            what = "has a question for you." if chat.state.get("answers") else "has answered." if ok and chat.unfinished() else "is done." if ok else "couldn't finish."
+            self.told = key
+            self.tray.tell(chat.mod["title"], f"{name} {what} Click here to see it.")
 
     def show_state(self, key):
         if key not in self.cards:
             return
-        busy, (change, fix, line, toggle, delete, off) = self.chats[key].busy, self.cards[key]
+        busy, (change, line, toggle, off) = self.chats[key].busy, self.cards[key]
         word = self.switching.get(key)
         unfinished = self.chats[key].mod.get("state") == "working"
-        fix.configure(text="Fixing…" if busy == "fix" else "Fix", state="disabled" if busy or off or word else "normal")
-        change.configure(text={"change": "Changing…", "make": "Making…"}.get(busy) or ("Continue" if unfinished else "Change"), state="disabled" if off or word else "normal")
+        change.configure(text={"change": "Changing…", "make": "Making…", "fix": "Fixing…"}.get(busy) or ("Continue" if unfinished else "Change"), state="disabled" if off or word else "normal")
         toggle.configure(text=word or ("Enable" if off else "Disable"), state="disabled" if busy or word else "normal")
-        delete.configure(state="disabled" if busy or word else "normal")
         if key in self.results:
             ok, reply = self.results[key]
             line.configure(text=reply, text_color="#7fc796" if ok else "#d9605a")
@@ -428,15 +500,11 @@ class App(ctk.CTk):
         label, colour = core.status(m)
         key, _ = self.chat(m)
         off = label == "Disabled"
-        delete = self.button(head, "Delete", lambda: self.ask_delete(m, key), icon="delete")
-        delete.pack(side="right")
-        toggle = self.button(head, "Disable", lambda: self.toggle(m, key), icon="power")
-        toggle.pack(side="right", padx=8)
         ctk.CTkLabel(head, text="●  " + label, text_color=colour).pack(side="right", padx=(0, 6))
         self.text(body, "  +  ".join(m["games"]) + ("   ·   " + m["date"] if m["date"] else ""), MUTED)
         self.text(body, m["summary"])
         if not m["files"] and m.get("state") != "working":
-            self.text(body, "The launcher doesn't know this mod's files yet. Press Fix and your AI writes them down.", "#d9a441")
+            self.text(body, "The launcher doesn't know this mod's files yet. Choose Fix under “…” and your AI writes them down.", "#d9a441")
         if m["how"]:
             self.text(body, "How to play: " + m["how"], MUTED)
         row = ctk.CTkFrame(body, fg_color="transparent")
@@ -449,30 +517,41 @@ class App(ctk.CTk):
             b.pack(side="left", padx=(0, 8))
         change = self.button(row, "Change", lambda: self.open_chat(key), icon="change")
         change.pack(side="left", padx=(0, 8))
-        fix = self.button(row, "Fix", lambda: self.ask(key, "", fix=True), icon="fix")
-        fix.pack(side="left", padx=(0, 8))
-        self.cards[key] = change, fix, ctk.CTkLabel(body, text="", wraplength=640, justify="left", anchor="w"), toggle, delete, off
-        self.show_state(key)
-        details = ctk.CTkFrame(card, fg_color="transparent")
-        self.fill_details(details, m)
-
-        def toggle():
-            if details.winfo_manager():
-                details.grid_forget()
-                more.configure(text="What changed")
-            else:
-                details.grid(row=1, column=0, columnspan=2, sticky="ew", padx=16, pady=(0, 14))
-                more.configure(text="Hide")
-        more = self.button(row, "What changed", toggle, icon="list")
+        toggle = self.button(row, "Disable", lambda: self.toggle(m, key), icon="power")
+        toggle.pack(side="left", padx=(0, 8))
+        more = self.button(row, "⋯", lambda: self.pop_up(more, self.more(m, key, label, details)))
+        more.configure(width=38, font=("Segoe UI", 16, "bold"))
         more.pack(side="left", padx=(0, 8))
+        self.cards[key] = change, ctk.CTkLabel(body, text="", wraplength=640, justify="left", anchor="w"), toggle, off
+        self.show_state(key)
+        details = ctk.CTkFrame(card, fg_color="transparent")       # filled when someone wants to see it, because drawing takes a while
+
+    def more(self, m, key, label, details):
+        """What is behind the "…" of a mod: (text, action, whether it works right now)."""
+        busy, folder = self.chats[key].busy or key in self.switching, core.expand(m["folder"])
+        notes, shown = folder / m.get("notes", "MODLOG.md"), bool(details.winfo_manager())
+        found = [("Fix", lambda: self.ask(key, "", fix=True), not busy and label != "Disabled"),
+                 ("Hide what changed" if shown else "What changed", details.grid_forget if shown else
+                  lambda: self.show_details(details, m), True)]
         if label == "Installed" and not m.get("community"):
-            self.button(row, "Share", lambda: self.share(m, key), icon="send").pack(side="left", padx=(0, 8))
-        folder = core.expand(m["folder"])
-        notes = folder / m.get("notes", "MODLOG.md")
+            found.append(("Share", lambda: self.share(m, key), not busy))
         if os.path.isfile(notes):
-            self.button(row, "Notes", lambda: self.show_notes(m["title"], notes), icon="notes").pack(side="left", padx=(0, 8))
+            found.append(("Notes", lambda: self.show_notes(m["title"], notes), True))
         if os.path.isdir(folder):
-            self.button(row, "Folder", lambda: os.startfile(folder), icon="folder").pack(side="left", padx=(0, 8))
+            found.append(("Open the folder", lambda: os.startfile(folder), True))
+        return found + [("Delete", lambda: self.ask_delete(m, key), not busy)]
+
+    def pop_up(self, button, entries):
+        if self.menu:
+            self.menu.destroy()
+        menu = self.menu = tkinter.Menu(self, tearoff=0, bg=LINE, fg="#e4e6ea", activebackground=ACCENT, activeforeground="white", disabledforeground="#6c6c80",
+                            bd=0, activeborderwidth=6, relief="flat", font=("Segoe UI", 11))
+        for text, action, works in entries:
+            if text == "Delete":
+                menu.add_separator()
+            menu.add_command(label=f"  {text}  ", command=action, state="normal" if works else "disabled")
+        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height() + 4)
+        menu.grab_release()
 
     def share(self, m, key):
         if self.chats[key].busy or key in self.switching:
@@ -484,6 +563,11 @@ class App(ctk.CTk):
 
     def text(self, parent, text, colour="#e4e6ea", wrap=640):
         ctk.CTkLabel(parent, text=text, text_color=colour, wraplength=wrap, justify="left", anchor="w").pack(fill="x")
+
+    def show_details(self, box, m):
+        if not box.winfo_children():
+            self.fill_details(box, m)
+        box.grid(row=1, column=0, columnspan=2, sticky="ew", padx=16, pady=(0, 14))
 
     def fill_details(self, box, m):
         for c in m["changes"] or ["Nothing written down yet."]:
@@ -581,6 +665,17 @@ class App(ctk.CTk):
             self.ai_choices[ai] = r
         ctk.CTkLabel(box, text="Each one uses its own login and its own usage limit.", text_color=MUTED
                      ).pack(anchor="w", padx=16, pady=(4, 14))
+        mine = ctk.CTkFrame(tab, fg_color=CARD, corner_radius=14)
+        mine.pack(fill="x", pady=8, padx=6)
+        ctk.CTkLabel(mine, text="About your games", font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=16, pady=(14, 2))
+        ctk.CTkLabel(mine, text=agent.MY_GAMES, justify="left", anchor="w", wraplength=860).pack(anchor="w", padx=16, pady=(0, 6))
+        self.my_games = ctk.CTkCheckBox(mine, text="This is true. Tell the AI before every job", fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                                        command=lambda: self.safely(lambda: paths.save_settings(my_games=bool(self.my_games.get()))))
+        if paths.settings().get("my_games") is True:
+            self.my_games.select()
+        self.my_games.pack(anchor="w", padx=16, pady=(0, 4))
+        ctk.CTkLabel(mine, text="The AI still decides by itself what it does.", text_color=MUTED).pack(anchor="w", padx=16, pady=(0, 14))
+        self.build_teach(tab)
         self.setup = views.SetupBox(tab, self, LOOK)
         self.setup.pack(fill="x", pady=8, padx=6)
         more = ctk.CTkFrame(tab, fg_color="transparent")
@@ -603,6 +698,41 @@ class App(ctk.CTk):
             stay.select()
         stay.pack(side="left")
         ctk.CTkLabel(tab, text=f"Version {version.VERSION} (beta). Unofficial app, made with universal-modder.", text_color=MUTED).pack(anchor="w", padx=8)
+
+    def build_teach(self, tab):
+        box = ctk.CTkFrame(tab, fg_color=CARD, corner_radius=14)
+        box.pack(fill="x", pady=8, padx=6)
+        ctk.CTkLabel(box, text="Teach your AI", font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=16, pady=(14, 2))
+        ctk.CTkLabel(box, text="Write what your AI should know in every job: what it may do with your games, what you like, how you want to be asked. "
+                     "It reads this before it starts.", text_color=MUTED, wraplength=860, justify="left").pack(anchor="w", padx=16, pady=(0, 6))
+        self.words = ctk.CTkTextbox(box, height=90, wrap="word", fg_color=LINE, font=("Segoe UI", 13))
+        self.words.insert("1.0", agent.words())
+        self.words.pack(fill="x", padx=16)
+        row = ctk.CTkFrame(box, fg_color="transparent")
+        row.pack(fill="x", padx=16, pady=(8, 4))
+        self.words_saved = ctk.CTkLabel(row, text="", text_color=MUTED)
+        self.button(row, "Save", self.save_words, main=True).pack(side="left")
+        self.button(row, "What it learned", self.show_learned, icon="notes").pack(side="left", padx=8)
+        self.button(row, "Forget it", self.forget_learned).pack(side="left")
+        self.words_saved.pack(side="left", padx=12)
+        ctk.CTkLabel(box, text="After each mod your AI also writes down what worked, and reads it next time. These notes stay on this PC.",
+                     text_color=MUTED, wraplength=860, justify="left").pack(anchor="w", padx=16, pady=(0, 14))
+
+    def save_words(self):
+        text = self.words.get("1.0", "end").strip()
+        if len(text) > agent.MAX_WORDS:
+            return self.words_saved.configure(text=f"Too long by {len(text) - agent.MAX_WORDS} letters. Nothing was saved.")
+        if self.safely(lambda: paths.save_settings(words=text)):
+            self.words_saved.configure(text="Saved. Your AI reads it from the next job on.")
+
+    def show_learned(self):
+        if not agent.learned().is_file():
+            return messagebox.showinfo("What it learned", "Nothing yet. Your AI writes its first notes when it finishes a mod.")
+        self.show_notes("What your AI learned", agent.learned())
+
+    def forget_learned(self):
+        if agent.learned().is_file() and messagebox.askyesno("Forget what it learned?", "The notes go to the Recycle Bin. Your mods and chats stay."):
+            self.safely(lambda: switch.recycle(agent.learned()))
 
     def pick_ai(self):
         if not self.safely(lambda: core.set_ai(self.ai.get())):
@@ -634,18 +764,27 @@ class App(ctk.CTk):
         else:
             self.target.grid_forget()
             self.picked.configure(text="Game: " + names[0] if names else "Tick one or more games, then type what you want below.")
-        self.hint.configure(text=core.AIS[core.get_ai()] + " works in a chat here in the app. Answer its questions there.")
+        self.hint.configure(text=core.AIS[core.get_ai()] + " works in a chat here in the app. Answer its questions there."
+                            + ("\nA mod with models, pictures or maps from another game is only for you and can't be shared. The AI may offer to make its own instead." if len(games) > 1 else ""))
         if self.missing.get(core.get_ai()):
             self.hint.configure(text="Something is still missing before mods can be made. Your text stays here.")
             self.go.configure(text="Finish the setup", state="normal", command=lambda: self.tabs.set("Settings"))
         else:
             self.go.configure(text=f"Let {core.AIS[core.get_ai()]} do it", state="normal" if games and text else "disabled", command=self.submit)
 
+    def ask_my_games(self):
+        """Once, before the first mod with two games. The job starts with either answer."""
+        true = messagebox.askyesno("About your games", agent.MY_GAMES + "\n\nIs all of this true? With Yes, the AI reads it before every job. You can change it in Settings.")
+        if self.safely(lambda: paths.save_settings(my_games=true)) and true:
+            self.my_games.select()
+
     def submit(self):
         games, text = self.selected(), self.wish.get("1.0", "end").strip()
 
         names = [g["name"] for g in games]
         target = names.index(self.target.get()) if len(games) > 1 else 0
+        if len(games) > 1 and "my_games" not in paths.settings():
+            self.ask_my_games()
 
         def start():
             self.folder = core.new_project(games, text, target=target)

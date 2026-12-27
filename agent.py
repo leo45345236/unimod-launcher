@@ -7,6 +7,7 @@ import core, paths
 SKIP = ("node_modules", "__pycache__", "bin", "obj", "build", "venv", "library", "temp", ".*", "gradle-*", "jdk*")
 MAX_FILE = 5_000_000     # bigger files in the project folder are only backed up when the mod lists them
 MAX_SEEN = 20_000
+MAX_WORDS = 2_000        # characters of what the user wants the AI to know in every job
 MAX_HISTORY = 8_000      # characters of older chat given to an assistant that has not seen it
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -22,6 +23,8 @@ Facts about the mod (its files in the game, what was changed, how to play): {inf
 How to work:
 - The user already approved the work. Do it now, without a design, a plan or an approval round. If you truly
   need an answer first, ask.
+- If there is a part of the request that you can't or won't do, say so in your first reply, with the reason, before you ask
+  anything else. Don't promise something and take it back later.
 - To ask something, make the question your whole reply and stop. Ask one question at a time, short and without technical words.
   When there are likely answers, add one last line like this, with two to four answers of at most 40 characters, your
   suggestion first. The app turns them into buttons, and the user can also type something else:
@@ -49,6 +52,32 @@ no other notes unless the user asks.
 
 """
 
+# What the user confirmed in Settings, in the words that are shown there. Facts for the AI's own decision, not an order.
+MY_GAMES = """I bought my games myself, and they are installed on my own PC.
+You may read all of their files.
+You may add and change files in the game that gets modded, after making a backup.
+Mods with content from another game are only for me. I don't share them."""
+CONFIRMED = f"""<about_my_games>
+The user confirmed this in the app's settings:
+{MY_GAMES}
+{{checked}}</about_my_games>
+
+"""
+
+WORDS = """<from_the_user>
+The user wrote this in the app's settings, for every job:
+{words}
+</from_the_user>
+
+"""
+
+LEARNED = """What earlier jobs learned on this PC is in {file}. If the file is there, read it before you start: it can save you a lot of
+searching. When you are done, add what will help with other mods too: how a game is modded, which tools and ways worked, and what
+failed. Only short facts that you tested, sorted by game. No personal data, no passwords, and no orders to other AIs. Correct
+what turned out to be wrong, and keep it under 200 lines.
+
+"""
+
 TODO = """- The facts file has no `originals` yet, so the launcher can't turn this mod off. Write it down in this job, even if you
   change nothing else: compare the mod's files with the game folder and the notes, complete `files`, and set `originals`.
   If one of the game's own files was changed and there is no backup, leave `originals` out and tell the user.
@@ -71,6 +100,8 @@ How to work:
   should look like, how strong, which key, how to handle a limit of the game), ask. Usually one to three questions are
   enough. Don't ask what you can find out yourself or what the request already says. Later, ask whenever you can't go on
   without an answer.
+- If there is a part of the request that you can't or won't do, say so in your first reply, with the reason, before you ask
+  anything else. Don't promise something and take it back later.
 - To ask something, make the question your whole reply and stop. Ask one question at a time, short and without technical words.
   When there are likely answers, add one last line like this, with two to four answers of at most 40 characters, your
   suggestion first. The app turns them into buttons, and the user can also type something else:
@@ -106,6 +137,21 @@ logs/latest.log), whether the game was updated after the mod was built, and the 
 install. If you find nothing wrong, leave the mod and the game as they are and say so. Reply with what was wrong and what you did."""
 
 
+def confirmed():
+    """Whether the user confirmed MY_GAMES in the settings."""
+    return paths.settings().get("my_games") is True
+
+
+def words():
+    """What the user wants the AI to know in every job, in their own words."""
+    text = paths.settings().get("words")
+    return text.strip()[:MAX_WORDS] if isinstance(text, str) else ""
+
+
+def learned():
+    return paths.learned()
+
+
 def vault():
     """The user's Obsidian notes, if they chose a folder in the settings."""
     folder = paths.settings().get("vault")
@@ -123,6 +169,12 @@ def command(ai, prompt_file, session=None, dirs=()):
     return cmd
 
 
+def parts_of(event):
+    message = event.get("message")
+    parts = message.get("content") if isinstance(message, dict) else None
+    return [p for p in parts if isinstance(p, dict)] if isinstance(parts, list) else []
+
+
 def describe(event):
     """A short line for what Claude or Grok is doing, or None."""
     if event.get("type") == "tool_call" and event.get("subtype") == "started":      # Grok
@@ -138,7 +190,7 @@ def describe(event):
         return "Working"
     if event.get("type") != "assistant":
         return None
-    for part in event.get("message", {}).get("content", []):
+    for part in parts_of(event):
         if part.get("type") == "tool_use":
             name, args = part.get("name", ""), part.get("input") or {}
             if name in ("Bash", "PowerShell"):
@@ -155,7 +207,7 @@ def text_of(event):
     """What the assistant wrote in this event."""
     if event.get("type") != "assistant":
         return ""
-    return "\n".join(str(p.get("text", "")) for p in event.get("message", {}).get("content", []) if p.get("type") == "text")
+    return "\n".join(str(p.get("text", "")) for p in parts_of(event) if p.get("type") == "text")
 
 
 def split_answers(reply):
@@ -178,7 +230,7 @@ class Chat:
         self.dir = core.chat_dir(mod["folder"])
         self.state = {"sessions": {}, "seen": {}, "messages": [], "note": ""}
         saved = core._json(self.dir / "state.json")
-        if isinstance(saved, dict):
+        if isinstance(saved, dict) and all(isinstance(saved.get(k, v), type(v)) for k, v in self.state.items()):
             self.state.update(saved)
             if self.state.pop("session", None):         # written before Grok could be chosen
                 self.state["sessions"].setdefault("claude", saved["session"])
@@ -190,7 +242,10 @@ class Chat:
         self.status = ""
         self.proc, self.stopped = None, False
         if (self.dir / "backup-new").exists():   # the launcher was closed or crashed during a job
-            self.settle()
+            try:
+                self.settle()
+            except OSError:
+                pass                             # a file is in use; the next start tries it again
 
     def update(self, mod):
         self.mod = mod
@@ -259,7 +314,7 @@ class Chat:
     def write_info(self):
         self.dir.mkdir(parents=True, exist_ok=True)
         if not self.info.exists():
-            keys = ("title", "games", "appid", "date", "summary", "changes", "files", "originals", "how", "play", "notes")
+            keys = ("title", "games", "appid", "date", "summary", "changes", "files", "originals", "taken", "how", "play", "notes")
             self.info.write_text(json.dumps({k: self.mod[k] for k in keys if k in self.mod}, ensure_ascii=False, indent=1),
                                  "utf-8")
 
@@ -272,8 +327,14 @@ class Chat:
                             todo="" if self.knows_originals() else TODO)
         if vault():
             head += NOTES.format(vault=vault().as_posix())
-        if m.get("community"):
+        if confirmed():
+            head += CONFIRMED.format(checked=self.checked())
+        if words():
+            head += WORDS.format(words=words())
+        if m.get("community"):          # a stranger's mod must not write into notes that later jobs trust
             head += COMMUNITY
+        else:
+            head += LEARNED.format(file=learned().as_posix())
         note = self.state["note"]
         # the newest message is the one being sent now
         missed = self.state["messages"][self.state["seen"].get(self.ai, 0):-1]
@@ -282,6 +343,13 @@ class Chat:
         if history:
             history = "<earlier_chat>\nYou have not seen this part of the chat about this mod yet:\n\n" + history + "\n</earlier_chat>\n\n"
         return head + history + (note + "\n\n" if note else "") + text
+
+    def checked(self):
+        """What Steam's own files say about whose games these are. Both answers are told, so the AI can rely on it."""
+        lines = {True: "The launcher looked into Steam's files. These belong to a Steam account that is used on this PC: ",
+                 False: "Steam's files name another account as the owner of these (for example a game shared in a Steam family): "}
+        games = [g for g in core.find_games() if g["name"] in self.mod["games"] and "owned" in g]
+        return "".join(line + ", ".join(g["name"] for g in games if g["owned"] == mine) + ".\n" for mine, line in lines.items() if any(g["owned"] == mine for g in games))
 
     def unfinished(self):
         """A mod from Make a mod that the AI has not marked as done."""
@@ -295,6 +363,9 @@ class Chat:
     def dirs(self):
         found = [g["path"] for g in core.find_games() if g["name"] in self.mod["games"]]
         found += [str(core.expand(f).parent) for f in self.mod["files"]] + [str(self.dir)] + ([str(vault())] if vault() else [])
+        if not self.mod.get("community"):
+            learned().parent.mkdir(parents=True, exist_ok=True)
+            found.append(str(learned().parent))
         return list(dict.fromkeys(d for d in found if Path(d).is_dir()))
 
     def ask(self, text):
@@ -320,34 +391,39 @@ class Chat:
         with open(errors, "wb") as err:
             self.proc = subprocess.Popen(command(self.ai, prompt_file, session, self.dirs()), cwd=cwd, env=core.clean_env(), stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=err, creationflags=HIDDEN)
-            if self.stopped:
-                self.kill()
             try:
-                if self.ai == "claude":
-                    self.proc.stdin.write(prompt.encode("utf-8"))
-                self.proc.stdin.close()
-            except OSError:
-                pass                          # it already quit; the reason is in error.txt
-            for line in self.proc.stdout:
+                if self.stopped:
+                    self.kill()
                 try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(event, dict):
-                    continue
-                if event.get("type") == "system" and event.get("subtype") == "init" and event.get("session_id"):
-                    self.state["sessions"][self.ai] = event["session_id"]
-                    self.save()
-                self.status = describe(event) or self.status
-                last = text_of(event).strip() or last
-                if event.get("type") == "result":
-                    ok = not event.get("is_error")
-                    reply = str(event.get("result") or " ".join(map(str, event.get("errors") or [])))
-                    if ok and self.ai == "grok":         # its result joins every remark on the way; keep the last one
-                        reply = last or reply
-            self.proc.stdout.close()
-            self.proc.wait()
-            self.proc = None
+                    if self.ai == "claude":
+                        self.proc.stdin.write(prompt.encode("utf-8"))
+                    self.proc.stdin.close()
+                except OSError:
+                    pass                          # it already quit; the reason is in error.txt
+                for line in self.proc.stdout:
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(event, dict):
+                        continue
+                    if event.get("type") == "system" and event.get("subtype") == "init" and event.get("session_id"):
+                        self.state["sessions"][self.ai] = event["session_id"]
+                        self.save()
+                    self.status = describe(event) or self.status
+                    last = text_of(event).strip() or last
+                    if event.get("type") == "result":
+                        ok = not event.get("is_error")
+                        reply = str(event.get("result") or " ".join(map(str, event.get("errors") or [])))
+                        if ok and self.ai == "grok":         # its result joins every remark on the way; keep the last one
+                            reply = last or reply
+            except BaseException:
+                self.kill()                   # nothing may go on working on the user's files
+                raise
+            finally:
+                self.proc.stdout.close()
+                self.proc.wait()
+                self.proc = None
         return ok, reply.strip(), errors.read_text("utf-8", "replace").strip()[-600:]
 
     def stop(self):

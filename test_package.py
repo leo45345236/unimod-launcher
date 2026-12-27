@@ -76,6 +76,17 @@ class Package(unittest.TestCase):
             a, b = Image.open(io.BytesIO(data)), Image.open(io.BytesIO(clean)); self.assertEqual(a.convert("RGB").tobytes(), b.convert("RGB").tobytes()); self.assertFalse(dict(b.getexif())); self.assertEqual(package.without_notes(clean), clean)
             self.bad(self.with_file("game/Mods/a." + kind, data), "hidden notes"); package.check(self.with_file("game/Mods/a." + kind, clean)); self.bad(self.with_file("game/Mods/a." + kind, clean[:60]), "damaged"); self.bad(self.with_file("game/Mods/a." + kind, clean + b"more"), "hidden notes")
 
+    def test_picture(self):
+        import picture; from PIL import Image
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t); exif = Image.Exif(); exif[271] = "Max Phone"; exif[274] = 6; Image.effect_noise((3000, 2000), 80).convert("RGB").save(t / "a.jpg", exif=exif, comment=b"Max")
+            data = picture.prepare(t / "a.jpg"); self.assertNotIn(b"Max", data); self.assertLess(len(data), 300_000); self.assertEqual(package.jpg_size(data), picture.read(data).size); self.assertEqual(max(package.jpg_size(data)), 1280); self.assertGreater(package.jpg_size(data)[1], package.jpg_size(data)[0])      # turned upright
+            Image.new("RGBA", (50, 40), (255, 0, 0, 0)).save(t / "b.png"); clear = picture.prepare(t / "b.png"); self.assertLess(max(picture.read(clear).getpixel((5, 5))), 60)
+            (t / "c.png").write_bytes(b"no picture"); self.assertRaises(picture.Unusable, picture.prepare, t / "c.png"); self.assertRaises(picture.Unusable, picture.prepare, t / "gone.png")
+            package.check(self.with_file("picture.jpg", data)); self.bad(self.with_file("sub/picture.jpg", data), "doesn't belong"); self.bad(self.with_file("picture.jpg", b"\xff\xd8" + b"x" * 400_000), "damaged")
+            Image.new("RGB", (5000, 20)).save(t / "d.jpg"); self.bad(self.with_file("picture.jpg", (t / "d.jpg").read_bytes()), "large or damaged"); self.assertIsNone(picture.read(b"")); self.assertIsNone(picture.read((t / "d.jpg").read_bytes()))
+        self.assertEqual(picture.fit(Image.new("RGB", (1000, 100)), (200, 200)), (200, 20))
+
     def test_nothing_hidden_in_the_zip(self):
         data = package.build(INFO, files()); package.check(data)
         self.bad(b"x" + data, "hidden"); out = io.BytesIO(data)
@@ -157,6 +168,7 @@ class Share(unittest.TestCase):
         self.put(self.folder / "mod/Key.cs", b"ghp_" + b"a1" * 18); self.assertNotIsInstance(self.fails(package.Bad, "password or key"), share.Fixable)
 
     def test_stops(self):
+        self.mod["taken"] = ["Casino Game"]; self.fails(package.Bad, "content from Casino Game"); self.mod["taken"] = []
         self.mod["originals"] = {"a": "b"}; self.fails(package.Bad, "own files"); del self.mod["originals"]; self.fails(share.Fixable, "which files"); self.mod["originals"] = {}
         self.put(self.folder / "cache/map.bin", b"x"); self.mod["files"].append(str(self.folder / "cache/map.bin")); self.assertIn("map.bin", self.fails(share.Fixable, "only in your project").job); self.mod["files"].pop()
         self.put(self.d / "else.txt", b"x"); self.mod["files"].append(str(self.d / "else.txt")); self.fails(package.Bad, "outside the game"); self.mod["files"].pop()

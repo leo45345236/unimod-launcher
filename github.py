@@ -1,8 +1,8 @@
 """Sharing mods without leaving the app: signing in to GitHub, sending a mod, seeing what became of it, deleting it.
 The sign-in only allows reading and writing entries on the mods page. Everything here can take a moment: call it on a worker thread."""
-import base64, ctypes, html, json, os, re, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, binascii, ctypes, hashlib, html, json, os, re, threading, time, urllib.error, urllib.parse, urllib.request
 from ctypes import wintypes
-import paths, version
+import package, paths, version
 
 SIGN_IN = "https://github.com/login/device"
 WHERE = "https://github.com/settings/apps/authorizations"          # where people can take the permission back
@@ -200,6 +200,73 @@ def uploads():
                 seen.add(mod)
         found.append({"number": i["number"], "title": i["title"].split("] ", 1)[1], "state": now, "more": more, "mod": mod})
     return found
+
+
+# ---- For the owner of the mods page. GitHub itself makes sure that nobody else can set a label there.
+FILE = re.compile(r"https://github\.com/user-attachments/files/\d+/[A-Za-z0-9._-]+\.zip")
+SENT = re.compile(r"<!-- unimod-file (\d{1,2})/(\d{1,2})\r?\n([A-Za-z0-9+/=]+)\r?\n-->")
+
+
+def is_owner():
+    return (name() or "").lower() == version.MODS.split("/")[0].lower()
+
+
+def waiting():
+    """(mods that wait for a decision, everything else that people wrote), oldest first."""
+    mods, reports = [], []
+    for i in page("GET", "issues?state=open&direction=asc&per_page=100"):
+        title, number, owner = i["title"], i["number"], i["user"]["login"]
+        if "pull_request" in i or title.startswith(("[Upload] ", "[Remove]")):
+            continue
+        if not title.startswith("[Mod] "):
+            text = i["body"] or ""
+            about = re.search(r"\(([a-z0-9-]{1,48}), version \d+\)", text)
+            reports.append({"number": number, "title": title[:150], "owner": owner, "text": text.strip()[:1200], "mod": about and about[1]})
+            continue
+        comments = page("GET", f"issues/{number}/comments?per_page=100")
+        now = state(i, comments)[0]
+        decided = {x["name"] for x in i.get("labels", [])} & {"approved", "rejected"}
+        if now == "error" or now == "waiting" and not decided:
+            mark = next((m for c in comments if c["user"]["login"] == BOT and (m := MARK.match(c["body"] or ""))), None)
+            mods.append({"number": number, "title": title[6:150], "owner": owner, "state": now, "sha256": mark and json.loads(mark[1])["sha256"]})
+    return mods, reports
+
+
+def package_of(entry):
+    """The file of an entry. It must be the one that was checked, because the approval holds for exactly that one."""
+    issue, comments = page("GET", f"issues/{entry['number']}"), page("GET", f"issues/{entry['number']}/comments?per_page=100")
+    texts = [issue["body"] or ""] + [c["body"] or "" for c in comments if c["user"].get("id") == issue["user"]["id"]]
+    parts = [m[2] for t in texts for m in SENT.findall(t)]
+    try:
+        if parts:
+            data = base64.b64decode("".join(parts), validate=True)
+        elif link := FILE.search(texts[0]):
+            with urllib.request.urlopen(urllib.request.Request(link[0], headers={"User-Agent": "UnimodLauncher"}), timeout=60) as answer:
+                data = answer.read(package.MAX_ZIP + 1)
+        else:
+            raise Problem("There is no file in this entry.")
+    except binascii.Error as e:
+        raise Problem("The file in this entry is damaged.") from e
+    except OSError as e:
+        raise Problem("The file can't be loaded from GitHub right now.") from e
+    if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+        raise Problem("The file in this entry is not the one that was checked.")
+    return data
+
+
+def decide(number, word):
+    """Set the label that the mods page acts on. An old one of the same name goes first, because only a new one is noticed."""
+    try:
+        page("DELETE", f"issues/{number}/labels/{word}")
+    except SignedOut:
+        raise
+    except Problem:
+        pass                                # it wasn't there
+    page("POST", f"issues/{number}/labels", {"labels": [word]})
+
+
+def close(number):
+    page("PATCH", f"issues/{number}", {"state": "closed"})
 
 
 def delete(entry):

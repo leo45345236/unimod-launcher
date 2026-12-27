@@ -4,7 +4,7 @@ A new mod is first put down like one that is turned off, and then turned on with
 same promises: all or nothing, never over other files, and put right after a crash."""
 import datetime, hashlib, io, json, os, re, struct, urllib.error, urllib.parse, urllib.request, zipfile
 from pathlib import Path
-import core, package, paths, share, switch, version
+import core, package, paths, picture, share, switch, version
 
 BASE = f"https://raw.githubusercontent.com/{version.MODS}/main/"
 GET = "https://github.com/{0}/releases/download/{1}/{2}"
@@ -68,6 +68,25 @@ def download(entry):
     if any(info[k] != entry[k] for k in ("id", "version", "game", "loader")):
         raise package.Bad("The file doesn't fit its entry in the list, so it is not used.")
     return data
+
+
+def picture_of(entry):
+    """The picture of a mod as an image, or None. Kept on this PC, so it is only loaded once."""
+    sha = entry.get("picture")
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+        return None
+    file = paths.DATA / "pictures" / f"{sha}.jpg"
+    try:
+        data = file.read_bytes()
+    except OSError:
+        data = b""
+    if hashlib.sha256(data).hexdigest() != sha:
+        data = get(BASE + f"mods/{entry['id']}/{entry['version']}.jpg", package.MAX_PICTURE)
+        if hashlib.sha256(data).hexdigest() != sha:
+            return None
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(data)
+    return picture.read(data)
 
 
 def installed(entry, mods):
@@ -188,9 +207,7 @@ def install(entry, data, mods):
     if how["loader"]:
         game = {**loader_files(name, root), **game}
     needs = [] if how["loader"] else [str(root / p) for p in PARTS[name] if (root / p).exists()]
-    folder, n = core.PROJECTS / f"community-{entry['id']}", 2
-    while folder.exists() or core.off_dir(folder).exists():
-        folder, n = core.PROJECTS / f"community-{entry['id']}-{n}", n + 1
+    folder = core.new_folder(core.PROJECTS, f"community-{entry['id']}")
     store, own = core.off_dir(folder), [str(root / p) for p in sorted(game)]
     mod = {"title": info["title"], "folder": str(folder), "games": [], "target": named(entry, root)["game_here"], "files": own, "needs": needs}
     if switch.game_running(mod):
